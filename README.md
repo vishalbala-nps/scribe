@@ -28,9 +28,11 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 ## Repository
 
 * `web/` — the website. Run all `npm` commands here.
-* `server/` — the start of the new API, in Java 17 with Spring Boot. It only says hello so far, to people who are signed in with Firebase, and the website does not use it yet.
+* `server/` — the start of the new API, in Java 17 with Spring Boot. So far it only signs people in, and the website does not use it yet: `POST /v1/auth/exchange` takes a Firebase token and gives one of our own, which is valid for 30 days. `GET /v1/me` shows the ID of the user.
   Its data is in an H2 file in `server/data/`. To use another database, set `SCRIBE_DB_URL`, `SCRIBE_DB_USER` and `SCRIBE_DB_PASSWORD`, and add its driver to `pom.xml`.
-  It needs the key file of a Firebase project (Project settings → Service accounts → Generate new private key). Keep the file outside this folder, and set `GOOGLE_APPLICATION_CREDENTIALS` to its path before starting. The tests do not need it.
+  Set two environment variables before starting it. The tests need neither.
+  * `GOOGLE_APPLICATION_CREDENTIALS`: the path of the key file of a Firebase project (Project settings → Service accounts → Generate new private key). Keep the file outside this folder.
+  * `SCRIBE_JWT_KEY`: signs our own tokens. Create it once with `openssl rand -base64 32` and keep it secret. A new key signs everybody out.
   Run `./mvnw spring-boot:run` here to start it on `http://localhost:8080`, and `./mvnw verify` to test it.
 * `supabase/` — database migrations and the account deletion function. Run `supabase` commands from the root.
 

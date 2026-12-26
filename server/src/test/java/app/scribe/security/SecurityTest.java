@@ -1,100 +1,139 @@
 package app.scribe.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseToken;
-import java.nio.charset.StandardCharsets;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.PlainJWT;
+import com.nimbusds.jwt.SignedJWT;
 import java.time.Instant;
-import java.util.Base64;
+import java.util.Date;
+import java.util.List;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+/** Which requests get an answer, and which of our own tokens count. */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(SecurityTest.TestAddress.class)
 @ExtendWith(OutputCaptureExtension.class)
 class SecurityTest {
 
-	/** An address that only exists in this test. */
-	@RestController
-	static class TestAddress {
+	/** The key in the settings of the tests. */
+	private static final String KEY = "key-for-tests-only-not-a-secret!";
+	private static final UUID ANNA = UUID.randomUUID();
 
-		@GetMapping("/test/who")
-		String who(@AuthenticationPrincipal String uid) {
-			return uid;
-		}
-	}
+	/** Spring's firewall refuses all other methods before the sign-in is checked. */
+	private static final List<HttpMethod> METHODS = List.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.POST,
+			HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE, HttpMethod.OPTIONS);
 
 	@Autowired
 	private MockMvc mvc;
 
-	@ParameterizedTest
-	@ValueSource(strings = {"/", "/nope", "/error", "/actuator/env"})
-	void everythingNeedsASignIn(String address) throws Exception {
-		mvc.perform(get(address)).andExpect(status().isUnauthorized());
-		mvc.perform(post(address)).andExpect(status().isUnauthorized());
+	@Autowired
+	@Qualifier("requestMappingHandlerMapping")
+	private RequestMappingHandlerMapping mapping;
+
+	/** Also covers addresses that are added later, because Spring lists them. */
+	@Test
+	void everyAddressExceptTheExchangeNeedsASignIn() throws Exception {
+		var addresses = new TreeSet<String>(List.of("/", "/nope", "/actuator/env"));
+		mapping.getHandlerMethods().keySet().forEach(address -> addresses.addAll(address.getPatternValues()));
+		assertThat(addresses).contains("/v1/me");
+		assertThat(addresses.remove("/v1/auth/exchange")).isTrue();
+
+		for (String address : addresses) {
+			String filledIn = address.replaceAll("\\{[^}]*}", ANNA.toString());
+			for (HttpMethod method : METHODS) {
+				mvc.perform(request(method, filledIn)).andExpect(status().isUnauthorized());
+			}
+		}
+	}
+
+	private static JWTClaimsSet.Builder claims() {
+		return new JWTClaimsSet.Builder()
+				.subject(ANNA.toString())
+				.issuer("scribe")
+				.issueTime(Date.from(Instant.now().minusSeconds(10)))
+				.expirationTime(Date.from(Instant.now().plusSeconds(3600)));
+	}
+
+	private static String sign(JWTClaimsSet claims, String key) throws JOSEException {
+		var token = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), claims);
+		token.sign(new MACSigner(key));
+		return token.serialize();
 	}
 
 	@Test
-	void theUserIsTheOneInTheToken() throws Exception {
-		// Only Google can sign a good token, so Firebase's answer is made up here.
-		FirebaseToken token = mock(FirebaseToken.class);
-		when(token.getUid()).thenReturn("anna");
-		FirebaseAuth firebase = mock(FirebaseAuth.class);
-		when(firebase.verifyIdToken("good")).thenReturn(token);
+	void onlyTheTokenDecidesWhoIsAsking() throws Exception {
+		String ben = UUID.randomUUID().toString();
 
-		try (var auth = mockStatic(FirebaseAuth.class)) {
-			auth.when(FirebaseAuth::getInstance).thenReturn(firebase);
-
-			mvc.perform(get("/test/who").header("Authorization", "Bearer good"))
-					.andExpect(status().isOk())
-					.andExpect(content().string("anna"))
-					.andExpect(header().doesNotExist("Set-Cookie"));
-		}
-		// Nothing is remembered: the next request needs its own token.
-		mvc.perform(get("/test/who")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/v1/me").header("Authorization", "Bearer " + sign(claims().build(), KEY))
+						.param("id", ben).param("userId", ben)
+						.header("X-User-Id", ben)
+						.contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + ben + "\"}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(ANNA.toString()))
+				.andExpect(header().doesNotExist("Set-Cookie"));
+		// Nothing is remembered: the next request needs the token again.
+		mvc.perform(get("/v1/me")).andExpect(status().isUnauthorized());
 	}
 
-	/** These go to the real Firebase library, which refuses them. */
-	@ParameterizedTest
-	@ValueSource(strings = {"nonsense", "expired", "other-project", "not-signed"})
-	void aBadTokenIsRefusedAndNotLogged(String kind, CapturedOutput output) throws Exception {
-		String project = kind.equals("other-project") ? "other-project" : "scribe-test";
-		long now = Instant.now().getEpochSecond();
-		long expires = kind.equals("expired") ? now - 3600 : now + 3600;
-		String algorithm = kind.equals("not-signed") ? "none" : "RS256";
-		String token = kind.equals("nonsense") ? "nonsense-token" : encode("""
-				{"alg":"%s","kid":"test"}""".formatted(algorithm)) + "." + encode("""
-				{"iss":"https://securetoken.google.com/%s","aud":"%s","sub":"anna","iat":%d,"exp":%d}"""
-				.formatted(project, project, now - 7200, expires)) + "." + encode("signature");
+	static Stream<Arguments> badTokens() throws Exception {
+		String good = sign(claims().build(), KEY);
+		int middle = good.lastIndexOf('.') + 20;
+		String changed = good.substring(0, middle) + (good.charAt(middle) == 'A' ? 'B' : 'A') + good.substring(middle + 1);
 
-		mvc.perform(get("/").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+		// The same form as a Firebase token, which is signed with RS256.
+		var likeFirebase = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("test").build(),
+				claims().issuer("https://securetoken.google.com/scribe-test").audience("scribe-test").build());
+		likeFirebase.sign(new RSASSASigner(new RSAKeyGenerator(2048).generate()));
 
+		return Stream.of(
+				arguments("not a token", "nonsense-token"),
+				arguments("one letter changed", changed),
+				arguments("expired", sign(claims()
+						.expirationTime(Date.from(Instant.now().minusSeconds(120))).build(), KEY)),
+				arguments("another key", sign(claims().build(), "another-key-of-the-same-length!!")),
+				arguments("another issuer", sign(claims().issuer("other").build(), KEY)),
+				arguments("not signed", new PlainJWT(claims().build()).serialize()),
+				arguments("a Firebase token", likeFirebase.serialize()));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@MethodSource("badTokens")
+	void aBadTokenIsRefusedAndNeverRepeated(String name, String token, CapturedOutput output) throws Exception {
+		var answer = mvc.perform(get("/v1/me").header("Authorization", "Bearer " + token))
+				.andExpect(status().isUnauthorized())
+				.andReturn().getResponse();
+
+		assertThat(answer.getContentAsString()).doesNotContain(token);
 		assertThat(output).doesNotContain(token);
-	}
-
-	private static String encode(String text) {
-		return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
 	}
 }

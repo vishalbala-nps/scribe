@@ -1,25 +1,34 @@
 package app.scribe.security;
 
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import java.util.Base64;
+import java.util.List;
+import java.util.UUID;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+/** Which requests need a sign-in, and how our own tokens are signed and checked. */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
-	private final FirebaseAuthenticationFilter firebaseFilter;
-
-	public SecurityConfig(FirebaseAuthenticationFilter firebaseFilter) {
-		this.firebaseFilter = firebaseFilter;
-	}
+	/** Stands in each of our tokens, and says who made it. */
+	public static final String ISSUER = "scribe";
 
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -30,20 +39,40 @@ public class SecurityConfig {
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/actuator/health").permitAll()
+						.requestMatchers(HttpMethod.POST, "/v1/auth/exchange").permitAll()
 						.anyRequest().authenticated())
-				// Without this line, a request without a token gets 403 instead of 401.
-				.exceptionHandling(errors -> errors
-						.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
-				.addFilterBefore(firebaseFilter, UsernamePasswordAuthenticationFilter.class);
+				// Spring reads "Authorization: Bearer ..." and checks it with jwtDecoder.
+				.oauth2ResourceServer(server -> server
+						.jwt(jwt -> jwt.jwtAuthenticationConverter(SecurityConfig::signedInUser)));
 		return http.build();
 	}
 
-	/** Spring Boot would also run the filter outside of Spring Security. */
+	/** The first value is what controllers get from "@AuthenticationPrincipal". */
+	private static UsernamePasswordAuthenticationToken signedInUser(Jwt token) {
+		return new UsernamePasswordAuthenticationToken(UUID.fromString(token.getSubject()), null, List.of());
+	}
+
+	/** Whoever has this key can sign in as anybody. */
 	@Bean
-	public FilterRegistrationBean<FirebaseAuthenticationFilter> firebaseFilterRegistration(
-			FirebaseAuthenticationFilter filter) {
-		var registration = new FilterRegistrationBean<>(filter);
-		registration.setEnabled(false);
-		return registration;
+	public SecretKey tokenKey(@Value("${scribe.jwt.key}") String key) {
+		byte[] bytes = Base64.getDecoder().decode(key);
+		if (bytes.length < 32) {
+			throw new IllegalStateException(
+					"SCRIBE_JWT_KEY is missing or too short. Create one with: openssl rand -base64 32");
+		}
+		return new SecretKeySpec(bytes, "HmacSHA256");
+	}
+
+	@Bean
+	public JwtEncoder jwtEncoder(SecretKey tokenKey) {
+		return NimbusJwtEncoder.withSecretKey(tokenKey).build();
+	}
+
+	/** Checks the signature, the expiry time and the issuer. */
+	@Bean
+	public JwtDecoder jwtDecoder(SecretKey tokenKey) {
+		NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(tokenKey).macAlgorithm(MacAlgorithm.HS256).build();
+		decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(ISSUER));
+		return decoder;
 	}
 }

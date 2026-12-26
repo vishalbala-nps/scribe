@@ -32,12 +32,17 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
+		<!-- Creates and checks our own tokens. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 
-		<!-- Checks the tokens of the sign-in service. Spring does not know this
+		<!-- Checks the tokens of Firebase. Spring does not know this
 		     library, so its version is written here. -->
 		<dependency>
 			<groupId>com.google.firebase</groupId>

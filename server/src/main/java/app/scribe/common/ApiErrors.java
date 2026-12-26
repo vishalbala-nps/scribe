@@ -23,6 +23,12 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 
 	private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
+	/** Errors that our own code reports on purpose. */
+	@ExceptionHandler(ApiException.class)
+	ResponseEntity<Object> expected(ApiException error) {
+		return answer(error.getStatus(), error.getCode(), new HttpHeaders());
+	}
+
 	/** Anything nobody expected. */
 	@ExceptionHandler(Exception.class)
 	ResponseEntity<Object> unexpected(Exception error) {
