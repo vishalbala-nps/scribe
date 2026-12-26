@@ -8,13 +8,15 @@
 
 import { randomUUID } from "node:crypto"
 import http from "node:http"
-import { FAKE_SUPABASE_URL } from "../env.mjs"
+import { FAKE_SUPABASE_URL, fakeEnv } from "../env.mjs"
 
 /** Users by email. */
 const users = new Map()
 /** Requests the fake does not support. */
 const unsupported = []
 let nextId = 1
+/** Supabase never returns more rows than this in one answer. */
+const MAX_ROWS = 1000
 
 const NEW_ROW = {
   Notes: () => ({
@@ -73,8 +75,12 @@ function newSession(user) {
   }
 }
 
+function bearerToken(req) {
+  return req.headers.authorization?.replace(/^Bearer /, "")
+}
+
 function userFromToken(req) {
-  const token = req.headers.authorization?.replace(/^Bearer /, "")
+  const token = bearerToken(req)
   return [...users.values()].find((user) => user.tokens.has(token))
 }
 
@@ -90,6 +96,13 @@ function handleAuth(req, url, body) {
     }
     return { status: 200, json: newSession(user) }
   }
+  // Sessions last an hour, so a refresh is only tried after a test ended one.
+  if (route === "POST /auth/v1/token" && url.searchParams.get("grant_type") === "refresh_token") {
+    return {
+      status: 400,
+      json: { code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token" },
+    }
+  }
   if (route === "GET /auth/v1/user") {
     const user = userFromToken(req)
     if (!user) return { status: 401, json: { code: 401, error_code: "bad_jwt", msg: "invalid JWT" } }
@@ -104,13 +117,22 @@ function handleAuth(req, url, body) {
 
 /** Reads the query options the website uses, and refuses all others. */
 function parseQuery(table, url) {
-  const query = { id: null, order: null }
+  const query = { id: null, after: null, order: null, limit: MAX_ROWS }
   for (const [key, value] of url.searchParams) {
-    if (key === "select" && value === "*") continue
+    if (key === "select" && (value === "*" || value === "id")) continue
     if (key === "columns") continue
     const id = value.match(/^eq\.(\d+)$/)
     if (key === "id" && id) {
       query.id = Number(id[1])
+      continue
+    }
+    const after = value.match(/^gt\.(\d+)$/)
+    if (key === "id" && after) {
+      query.after = Number(after[1])
+      continue
+    }
+    if (key === "limit") {
+      query.limit = Math.min(Number(value), MAX_ROWS)
       continue
     }
     const order = value.match(/^(\w+)\.(asc|desc)$/)
@@ -149,7 +171,14 @@ async function handleTable(req, url, body) {
   if (!(table in NEW_ROW)) throw notSupported(`${req.method} ${url.pathname}`)
   const query = parseQuery(table, url)
   const user = userFromToken(req)
-  if (!user) return { status: 401, json: { message: "No valid token" } }
+  if (!user) {
+    // Signed out, supabase-js sends the public key. Row-level security then
+    // hides every row, which is not an error.
+    if (bearerToken(req) === fakeEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY && req.method !== "POST") {
+      return { status: 200, json: [] }
+    }
+    return { status: 401, json: { code: "PGRST301", message: "No valid token" } }
+  }
 
   const entry = { method: req.method, table, id: query.id, body, status: null }
   user.requests.push(entry)
@@ -166,7 +195,9 @@ async function handleTable(req, url, body) {
 }
 
 function changeTable(req, table, query, user, body) {
-  const matches = (row) => query.id === null || row.id === query.id
+  const matches = (row) =>
+    (query.id === null || row.id === query.id) && (query.after === null || row.id > query.after)
+  const wantsRows = req.headers.prefer?.includes("return=representation")
 
   if (req.method === "GET") {
     const rows = user[table].filter(matches)
@@ -175,7 +206,10 @@ function changeTable(req, table, query, user, body) {
       const compare = (a, b) => (a[column] < b[column] ? -1 : a[column] > b[column] ? 1 : 0)
       rows.sort((a, b) => (descending ? compare(b, a) : compare(a, b)))
     }
-    return { status: 200, json: rows }
+    const page = rows.slice(0, query.limit)
+    const total = req.headers.prefer?.includes("count=exact") ? rows.length : "*"
+    const range = page.length ? `0-${page.length - 1}` : "*"
+    return { status: 200, json: page, headers: { "Content-Range": `${range}/${total}` } }
   }
 
   if (req.method === "POST") {
@@ -189,8 +223,9 @@ function changeTable(req, table, query, user, body) {
   if (query.id === null) throw notSupported(`${req.method} ${table} without an id`)
 
   if (req.method === "PATCH") {
-    for (const row of user[table].filter(matches)) Object.assign(row, body)
-    return { status: 204 }
+    const rows = user[table].filter(matches)
+    for (const row of rows) Object.assign(row, body)
+    return wantsRows ? { status: 200, json: rows.map(({ id }) => ({ id })) } : { status: 204 }
   }
   if (req.method === "DELETE") {
     if (table === "Folders") deleteFolder(user, query.id)
@@ -242,7 +277,13 @@ function handleControl(req, url, body) {
         },
       }
     case "POST rows":
-      return { status: 201, json: addRow(user, body.table, body.values) }
+      return { status: 201, json: body.rows.map((values) => addRow(user, body.table, values)) }
+    case "POST delete-note":
+      user.Notes = user.Notes.filter((note) => note.id !== body.id)
+      return { status: 204 }
+    case "POST end-session":
+      user.tokens.clear()
+      return { status: 204 }
     case "POST rules":
       user.rules.push(body)
       return { status: 204 }
@@ -265,6 +306,7 @@ const server = http.createServer(async (req, res) => {
     "Access-Control-Allow-Origin": req.headers.origin ?? "*",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] ?? "*",
+    "Access-Control-Expose-Headers": "Content-Range",
   }
   let result
   try {
@@ -280,6 +322,7 @@ const server = http.createServer(async (req, res) => {
     result = { status: error.status ?? 500, json: { message: error.message } }
   }
   if (result.json !== undefined) headers["Content-Type"] = "application/json"
+  Object.assign(headers, result.headers)
   res.writeHead(result.status, headers)
   res.end(result.json === undefined ? undefined : JSON.stringify(result.json))
 })

@@ -30,7 +30,7 @@ import {
   Separator,
   type MDXEditorMethods,
 } from "@mdxeditor/editor"
-import { forwardRef, useEffect, useState } from "react"
+import { forwardRef, useEffect, useRef, useState } from "react"
 import { useTheme } from "next-themes"
 import { basicDark } from "cm6-theme-basic-dark";
 
@@ -102,7 +102,10 @@ function ToolbarRow() {
           {desktopButtons}
         </DiffSourceToggleWrapper>
       ) : (
-        mobileButtons
+        // Source mode is the only way to edit text the rich editor cannot show.
+        <DiffSourceToggleWrapper options={["rich-text", "source"]}>
+          {mobileButtons}
+        </DiffSourceToggleWrapper>
       )}
     </div>
   )
@@ -112,13 +115,32 @@ const MdxEditor = forwardRef<MDXEditorMethods, Props>(
   ({ title, markdown, onChangeTitle, onChange }, ref) => {
     const { resolvedTheme } = useTheme()
     const isDark = resolvedTheme === "dark"
+    const hasInteracted = useRef(false)
+    const onInteract = () => { hasInteracted.current = true }
+
+    // On opening a note, the editor rewrites its Markdown and reports that as a
+    // change marked "normalizing". That must not save the note. The mark alone
+    // is not enough: it also stays on for real edits, for example in source mode
+    // after a parse error, so it only counts until the user does something.
+    function handleChange(value: string, normalizing: boolean) {
+      if (normalizing && !hasInteracted.current) return
+      onChange(value)
+    }
 
     return (
+      <div
+        className="contents"
+        onKeyDownCapture={onInteract}
+        onPointerDownCapture={onInteract}
+        onPasteCapture={onInteract}
+        onDropCapture={onInteract}
+        onInputCapture={onInteract}
+      >
       <MDXEditor
         key={isDark ? "dark" : "light"}
         ref={ref}
         markdown={markdown}
-        onChange={onChange}
+        onChange={handleChange}
         className={isDark ? "dark-theme" : "light-theme"}
         plugins={[
           headingsPlugin(),
@@ -150,6 +172,7 @@ const MdxEditor = forwardRef<MDXEditorMethods, Props>(
         ]}
         contentEditableClassName="prose dark:prose-invert max-w-none outline-none px-8 py-4 text-sm min-h-[70vh] [&_*]:leading-snug [&_p]:my-1.5 [&_li]:my-0.5"
       />
+      </div>
     )
   }
 )

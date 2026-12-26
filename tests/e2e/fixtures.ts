@@ -3,6 +3,9 @@ import { test as base, expect, type Page } from "@playwright/test"
 import type { Folder, Note } from "../../lib/types"
 import { FAKE_SUPABASE_URL, isLocal } from "./env.mjs"
 
+/** The database also allows null in some columns. */
+type Values<T> = { [K in keyof T]?: T[K] | null }
+
 interface LoggedRequest {
   method: string
   table: string
@@ -50,11 +53,23 @@ export class TestUser {
   create() {
     return control("users", { email: this.email, password: this.password })
   }
-  addNote(values: Partial<Note>) {
-    return control<Note>(this.at("rows"), { table: "Notes", values })
+  async addNote(values: Values<Note>) {
+    return (await this.addNotes([values]))[0]
   }
-  addFolder(values: Partial<Folder>) {
-    return control<Folder>(this.at("rows"), { table: "Folders", values })
+  addNotes(rows: Values<Note>[]) {
+    return control<Note[]>(this.at("rows"), { table: "Notes", rows })
+  }
+  async addFolder(values: Values<Folder>) {
+    const rows = await control<Folder[]>(this.at("rows"), { table: "Folders", rows: [values] })
+    return rows[0]
+  }
+  /** Same as deleting the note on another device. */
+  deleteNoteElsewhere(id: number) {
+    return control(this.at("delete-note"), { id })
+  }
+  /** The server no longer accepts this user's session. */
+  endSession() {
+    return control(this.at("end-session"), {})
   }
   state() {
     return control<State>(this.at("state"))
@@ -63,9 +78,9 @@ export class TestUser {
   failNext(match: RequestMatch) {
     return control(this.at("rules"), { ...match, fail: true })
   }
-  /** The next matching request waits until release() is called. */
-  holdNext(match: RequestMatch) {
-    return control(this.at("rules"), { ...match, hold: true })
+  /** The next matching request waits until release() is called, and can then fail. */
+  holdNext(match: RequestMatch, { thenFail = false } = {}) {
+    return control(this.at("rules"), { ...match, hold: true, fail: thenFail })
   }
   release() {
     return control(this.at("release"), {})
@@ -73,6 +88,10 @@ export class TestUser {
 
   async signIn(page: Page) {
     await page.goto("/")
+    await this.fillSignIn(page)
+  }
+  /** Signs in from the landing page, without loading it again. */
+  async fillSignIn(page: Page) {
     await page.getByRole("banner").getByRole("button", { name: "Sign in" }).click()
     const dialog = page.getByRole("dialog", { name: "Sign in" })
     await dialog.getByLabel("Email").fill(this.email)

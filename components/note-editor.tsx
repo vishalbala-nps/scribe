@@ -1,17 +1,74 @@
 "use client"
 
 import dynamic from "next/dynamic"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { ChevronLeft, FileText, Loader2, Save, Star, Trash2 } from "lucide-react"
+import type { SaveStatus } from "@/lib/autosave/autosave"
 import type { Note } from "@/lib/types"
 
 const MdxEditor = dynamic(() => import("@/components/mdx-editor"), { ssr: false })
 
+function SaveIndicator({
+  status,
+  problem,
+  onSaveNow,
+}: {
+  status: SaveStatus
+  problem: "failed" | "signed-out" | null
+  onSaveNow: () => void
+}) {
+  const router = useRouter()
+
+  if (problem === "signed-out") {
+    return (
+      <span className="flex items-center gap-1 text-xs text-destructive" role="status">
+        Not saved.
+        {/* Stays in this tab and page, so the draft is offered after signing in. */}
+        <button className="underline underline-offset-2" onClick={() => router.push("/")}>
+          Sign in again
+        </button>
+      </span>
+    )
+  }
+  if (problem === "failed") {
+    return (
+      <span className="text-xs text-destructive" role="status">
+        Not saved, retrying
+      </span>
+    )
+  }
+  if (status === "saving") {
+    return (
+      <span className="flex items-center gap-1 text-xs text-muted-foreground" role="status">
+        <Loader2 className="size-3 animate-spin" />
+        Saving…
+      </span>
+    )
+  }
+  if (status === "unsaved") {
+    return (
+      <Button size="sm" variant="outline" onClick={onSaveNow} className="h-6 px-2 text-xs gap-1">
+        <Save className="size-3" />
+        Save now
+      </Button>
+    )
+  }
+  if (status === "saved") {
+    return (
+      <span className="text-xs text-muted-foreground" role="status">
+        Saved
+      </span>
+    )
+  }
+  return null
+}
+
 export function NoteEditor({
   note,
-  isSaving,
-  isDirty,
+  status,
+  problem,
   isDeleting,
   isPinning,
   onBack,
@@ -22,8 +79,9 @@ export function NoteEditor({
   onChangeContent,
 }: {
   note: Note | undefined
-  isSaving: boolean
-  isDirty: boolean
+  status: SaveStatus
+  /** A failed save of any note, not only the open one. */
+  problem: "failed" | "signed-out" | null
   isDeleting: boolean
   isPinning: boolean
   onBack: () => void
@@ -60,17 +118,7 @@ export function NoteEditor({
               hour: "numeric", minute: "2-digit",
             })}
           </p>
-          {isSaving ? (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" />
-              Saving…
-            </span>
-          ) : isDirty ? (
-            <Button size="sm" variant="outline" onClick={onSaveNow} className="h-6 px-2 text-xs gap-1">
-              <Save className="size-3" />
-              Save now
-            </Button>
-          ) : null}
+          <SaveIndicator status={status} problem={problem} onSaveNow={onSaveNow} />
         </div>
         <div className="flex items-center gap-1">
           <Button
@@ -101,7 +149,7 @@ export function NoteEditor({
       <div key={note.id} className="flex-1 overflow-y-auto">
         <MdxEditor
           title={note.title}
-          markdown={note.content ?? ""}
+          markdown={note.content}
           onChangeTitle={onChangeTitle}
           onChange={onChangeContent}
         />

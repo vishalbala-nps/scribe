@@ -11,6 +11,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel,
+  AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { useAutosaveContext } from "@/components/autosave-provider"
+import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { LogOut, Settings, User } from "lucide-react"
 import { SettingsDialog } from "@/components/settings-dialog"
@@ -23,15 +30,25 @@ interface UserMenuProps {
 
 export function UserMenu({ email, name, avatarUrl }: UserMenuProps) {
   const router = useRouter()
+  const autosave = useAutosaveContext()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const initials = name
     ? name.split(" ").map((n) => n[0]).join("").toUpperCase().slice(0, 2)
-    : email[0].toUpperCase()
+    : email.slice(0, 1).toUpperCase()
 
   async function handleLogout() {
+    if (await autosave.flush()) await signOut()
+    else setConfirmOpen(true)
+  }
+
+  async function signOut() {
     const supabase = createClient()
-    await supabase.auth.signOut()
+    const { error } = await supabase.auth.signOut()
+    if (error) { toast.error("Failed to sign out"); return }
+    // Only now, so that nothing is discarded if signing out fails.
+    autosave.dropAll()
     router.push("/")
     router.refresh()
   }
@@ -64,6 +81,26 @@ export function UserMenu({ email, name, avatarUrl }: UserMenuProps) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Some text is not saved</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your latest changes could not be saved. If you sign out now, they are lost.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={signOut}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Sign out anyway
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </>

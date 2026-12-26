@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useState, useEffect, useRef, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -11,7 +12,14 @@ import type { Note, Folder } from "@/lib/types"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useSidebar } from "@/lib/sidebar-context"
-import { buildFolderTree } from "@/lib/tree"
+import { buildFolderTree, collectDescendantIds } from "@/lib/tree"
+import { toNote } from "@/lib/notes"
+import type { NotePatch } from "@/lib/autosave/autosave"
+import type { NoteText } from "@/lib/autosave/drafts"
+import type { RecoveryItem } from "@/lib/autosave/recovery"
+import { useAutosaveStatus } from "@/hooks/use-autosave"
+import { useAutosaveContext } from "@/components/autosave-provider"
+import { RecoveryDialog } from "@/components/recovery-dialog"
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog"
@@ -27,7 +35,7 @@ import { NoteListItem } from "@/components/note-list-item"
 import { FolderTreeItem } from "@/components/folder-tree-item"
 import { NoteEditor } from "@/components/note-editor"
 
-const AUTO_SAVE_DELAY = 2000
+const DraftRecovery = dynamic(() => import("@/components/draft-recovery"), { ssr: false })
 
 
 function startOfDay(d: Date) {
@@ -79,14 +87,14 @@ export default function NewDashboard({
   initialFolders: Folder[]
 }) {
   const supabase = createClient()
+  const autosave = useAutosaveContext()
+  useAutosaveStatus(autosave)
   const [notes, setNotes] = useState(initialNotes)
   const [folders, setFolders] = useState(initialFolders)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [selectedFolderId, setSelectedFolderId] = useState<number | null>(null)
   const [search, setSearch] = useState("")
   const [isAdding, setIsAdding] = useState(false)
-  const [isSaving, setIsSaving] = useState(false)
-  const [isDirty, setIsDirty] = useState(false)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null)
   const [folderDeleteConfirmId, setFolderDeleteConfirmId] = useState<number | null>(null)
@@ -106,9 +114,12 @@ export default function NewDashboard({
   const [moveNoteSelectedFolder, setMoveNoteSelectedFolder] = useState<number | null>(null)
   const [isMovingNote, setIsMovingNote] = useState(false)
   const { open: sidebarOpen, toggle: toggleSidebar } = useSidebar()
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pendingSaveRef = useRef<{ id: number; patch: Partial<Note> } | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
+
+  // The editor can hold on to callbacks from an earlier render, so an edit looks
+  // up its note here instead of using the one from that render.
+  const latestNotes = useRef(notes)
+  useEffect(() => { latestNotes.current = notes }, [notes])
 
   const tree = useMemo(() => buildFolderTree(folders), [folders])
 
@@ -129,6 +140,7 @@ export default function NewDashboard({
   }, [folders])
 
   const selected = notes.find(n => n.id === selectedId)
+  const missingNote = autosave.missing().find(n => n.id !== deletingId)
 
   const filtered = notes.filter(n => {
     const matchesSearch =
@@ -140,7 +152,7 @@ export default function NewDashboard({
 
   const pinnedNotes = filtered.filter(n => n.pinned)
   const unpinnedNotes = filtered.filter(n => !n.pinned)
-  const grouped = useMemo(() => groupNotesByDate(unpinnedNotes), [unpinnedNotes])
+  const grouped = groupNotesByDate(unpinnedNotes)
 
   const listTitle = selectedFolderId === null
     ? "All Notes"
@@ -150,17 +162,21 @@ export default function NewDashboard({
     ? [{ id: null as number | null, name: "All Notes" }, ...getFolderBreadcrumb(selectedFolderId, folders)]
     : null
 
+  // Save a note as soon as it is no longer the open one.
   useEffect(() => {
-    const pending = pendingSaveRef.current
-    if (pending) {
-      if (debounceRef.current) clearTimeout(debounceRef.current)
-      pendingSaveRef.current = null
-      supabase.from("Notes").update(pending.patch).eq("id", pending.id)
-        .then(({ error }) => { if (error) toast.error("Failed to save note") })
-    }
-    setIsDirty(false)
-    setIsSaving(false)
-  }, [selectedId])
+    if (selectedId === null) return
+    return () => void autosave.flush(selectedId)
+  }, [selectedId, autosave])
+
+  useEffect(
+    () =>
+      autosave.onSaved((id, savedAt) => {
+        setNotes(prev => prev.map(n => n.id === id ? { ...n, created_at: savedAt } : n))
+      }),
+    [autosave]
+  )
+
+  useEffect(() => autosave.onFailed(() => toast.error("Failed to save note")), [autosave])
 
   function selectFolder(id: number | null) {
     setSelectedFolderId(id)
@@ -188,45 +204,41 @@ export default function NewDashboard({
       .single()
     setIsAdding(false)
     if (error || !data) { toast.error("Failed to create note"); return }
-    setNotes(prev => [data, ...prev])
+    setNotes(prev => [toNote(data), ...prev])
     setSelectedId(data.id)
   }
 
-  function updateSelected(patch: Partial<Note>) {
-    setNotes(prev => prev.map(n => n.id === selectedId ? { ...n, ...patch } : n))
-    setIsDirty(true)
-    if (selectedId !== null) {
-      pendingSaveRef.current = {
-        id: selectedId,
-        patch: { ...(pendingSaveRef.current?.patch ?? {}), ...patch },
-      }
-    }
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(executeSave, AUTO_SAVE_DELAY)
+  function updateNote(id: number, patch: NotePatch) {
+    const note = latestNotes.current.find(n => n.id === id)
+    if (!note) return
+    setNotes(prev => prev.map(n => n.id === id ? { ...n, ...patch } : n))
+    autosave.edit(id, patch, { title: note.title, content: note.content }, note.created_at)
   }
 
-  async function executeSave() {
-    const pending = pendingSaveRef.current
-    if (!pending) return
-    pendingSaveRef.current = null
-    const now = new Date().toISOString()
-    const patch = { ...pending.patch, created_at: now }
-    setIsSaving(true)
-    const { error } = await supabase.from("Notes").update(patch).eq("id", pending.id)
-    setIsSaving(false)
-    if (error) {
-      toast.error("Failed to save note")
-      pendingSaveRef.current = pending
-      setIsDirty(true)
-      return
-    }
-    setNotes(prev => prev.map(n => n.id === pending.id ? { ...n, created_at: now } : n))
-    setIsDirty(false)
+  /** Keeps text whose own note cannot be used, as a note at the top level. */
+  async function saveAsNewNote({ title, content }: NoteText): Promise<boolean> {
+    const { data, error } = await supabase
+      .from("Notes")
+      .insert({ title, content })
+      .select()
+      .single()
+    if (error || !data) { toast.error("Failed to create note"); return false }
+    setNotes(prev => [toNote(data), ...prev])
+    setSelectedId(data.id)
+    return true
   }
 
-  async function saveNow() {
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    await executeSave()
+  function restoreDraft({ noteId, text, changed }: RecoveryItem) {
+    const patch: NotePatch = {}
+    for (const key of changed) patch[key] = text[key]
+    updateNote(noteId, patch)
+    void autosave.flush(noteId)
+  }
+
+  function forgetMissingNote(id: number) {
+    autosave.drop(id)
+    setNotes(prev => prev.filter(n => n.id !== id))
+    setSelectedId(prev => prev === id ? null : prev)
   }
 
   async function importNote(file: File) {
@@ -238,7 +250,7 @@ export default function NewDashboard({
       .select()
       .single()
     if (error || !data) { toast.error("Failed to import note"); return }
-    setNotes(prev => [data, ...prev])
+    setNotes(prev => [toNote(data), ...prev])
     setSelectedId(data.id)
   }
 
@@ -252,6 +264,7 @@ export default function NewDashboard({
     const { error } = await supabase.from("Notes").delete().eq("id", id)
     setDeletingId(null)
     if (error) { toast.error("Failed to delete note"); return }
+    autosave.drop(id)
     setNotes(prev => prev.filter(n => n.id !== id))
     if (selectedId === id) setSelectedId(notes.find(n => n.id !== id)?.id ?? null)
   }
@@ -350,16 +363,17 @@ export default function NewDashboard({
     setDeletingFolderId(id)
     const { error } = await supabase.from("Folders").delete().eq("id", id)
     if (error) { setDeletingFolderId(null); toast.error("Failed to delete folder"); return }
-    const [{ data: newFolders }, { data: newNotes }] = await Promise.all([
-      supabase.from("Folders").select("*").order("name"),
-      supabase.from("Notes").select("*").order("created_at", { ascending: false }),
-    ])
-    setDeletingFolderId(null)
-    if (newFolders) setFolders(newFolders as Folder[])
-    if (newNotes) setNotes(newNotes as Note[])
-    if (selectedFolderId !== null && !newFolders?.find(f => f.id === selectedFolderId)) {
-      setSelectedFolderId(null)
+
+    // The database deletes the subfolders and notes too. Removing the same ones
+    // here, instead of loading everything again, cannot bring back older text.
+    const deleted = new Set<number | null>(collectDescendantIds(tree, id))
+    for (const note of latestNotes.current) {
+      if (deleted.has(note.folder)) autosave.drop(note.id)
     }
+    setFolders(prev => prev.filter(f => !deleted.has(f.id)))
+    setNotes(prev => prev.filter(n => !deleted.has(n.folder)))
+    setDeletingFolderId(null)
+    if (deleted.has(selectedFolderId)) setSelectedFolderId(null)
   }
 
   return (
@@ -609,17 +623,33 @@ export default function NewDashboard({
       {/* ── Editor ─────────────────────────────────────────────────────────── */}
       <NoteEditor
         note={selected}
-        isSaving={isSaving}
-        isDirty={isDirty}
+        status={selected ? autosave.statusOf(selected.id) : "idle"}
+        problem={autosave.anyProblem()}
         isDeleting={deletingId === selected?.id}
         isPinning={pinningId === selected?.id}
         onBack={() => setSelectedId(null)}
-        onSaveNow={saveNow}
+        onSaveNow={() => void autosave.flush()}
         onDelete={() => selected && confirmDeleteNote(selected.id)}
         onTogglePin={() => selected && togglePin(selected.id)}
-        onChangeTitle={value => updateSelected({ title: value })}
-        onChangeContent={value => updateSelected({ content: value })}
+        onChangeTitle={value => selected && updateNote(selected.id, { title: value })}
+        onChangeContent={value => selected && updateNote(selected.id, { content: value })}
       />
+
+      <DraftRecovery
+        loadedNotes={initialNotes}
+        onRestore={restoreDraft}
+        onSaveAsNew={item => saveAsNewNote(item.text)}
+      />
+      {missingNote && (
+        <RecoveryDialog
+          key={missingNote.id}
+          item={{ noteId: missingNote.id, kind: "new", text: missingNote.text, changed: [] }}
+          onKeep={async () => {
+            if (await saveAsNewNote(missingNote.text)) forgetMissingNote(missingNote.id)
+          }}
+          onDiscard={() => forgetMissingNote(missingNote.id)}
+        />
+      )}
 
       {/* Add Folder Dialog */}
       <Dialog open={folderDialogOpen} onOpenChange={setFolderDialogOpen}>

@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { Sun, Moon, Monitor, Loader2, Trash2, KeyRound, Download } from "lucide-react"
+import { useAutosaveContext } from "@/components/autosave-provider"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { ChangePasswordDialog } from "@/components/change-password-dialog"
@@ -35,10 +36,44 @@ interface SettingsDialogProps {
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const { theme, setTheme } = useTheme()
   const router = useRouter()
+  const autosave = useAutosaveContext()
+  const [isExporting, setIsExporting] = useState(false)
 
   const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+
+  async function handleExport() {
+    setIsExporting(true)
+    const allSaved = await autosave.flush()
+    if (allSaved) {
+      await downloadExport()
+    } else {
+      toast.error("Some changes are not saved yet and would be missing from the export.", {
+        action: { label: "Export anyway", onClick: () => void downloadExport() },
+      })
+    }
+    setIsExporting(false)
+  }
+
+  async function downloadExport() {
+    try {
+      const response = await fetch("/notes/export")
+      // Without a session, the answer is the landing page.
+      if (!response.ok || response.headers.get("Content-Type") !== "application/zip") {
+        throw new Error("Not a zip")
+      }
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement("a")
+      link.href = url
+      link.download = "scribe-notes.zip"
+      link.click()
+      // Some browsers start reading the file a moment after the click.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch {
+      toast.error("The export failed. Please try again.")
+    }
+  }
 
   async function handleDeleteAccount() {
     setConfirmOpen(false)
@@ -51,6 +86,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
       return
     }
     await supabase.auth.signOut()
+    autosave.dropAll()
     router.push("/")
     router.refresh()
   }
@@ -101,11 +137,11 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               <p className="text-sm font-medium">Data</p>
               <p className="text-xs text-muted-foreground mt-0.5">Download all your notes as Markdown files.</p>
             </div>
-            <Button variant="outline" className="w-full gap-2" asChild>
-              <a href="/notes/export" download>
-                <Download className="size-4" />
-                Download all notes
-              </a>
+            <Button variant="outline" className="w-full gap-2" onClick={handleExport} disabled={isExporting}>
+              {isExporting
+                ? <Loader2 className="size-4 animate-spin" />
+                : <Download className="size-4" />}
+              Download all notes
             </Button>
           </div>
 
