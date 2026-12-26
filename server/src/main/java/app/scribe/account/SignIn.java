@@ -8,6 +8,7 @@ import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -26,6 +27,11 @@ class SignIn {
 
 	/** Nothing can take a token back before it expires. */
 	private static final Duration VALID_FOR = Duration.ofDays(30);
+
+	/** Firebase's reasons that mean "no". All others mean that something is broken. */
+	private static final Set<AuthErrorCode> REFUSALS = Set.of(
+			AuthErrorCode.INVALID_ID_TOKEN, AuthErrorCode.EXPIRED_ID_TOKEN, AuthErrorCode.REVOKED_ID_TOKEN,
+			AuthErrorCode.USER_NOT_FOUND, AuthErrorCode.USER_DISABLED);
 
 	private final FirebaseAuth firebase;
 	private final UserRepository users;
@@ -54,11 +60,13 @@ class SignIn {
 
 	private FirebaseToken check(String firebaseToken) {
 		try {
-			return firebase.verifyIdToken(firebaseToken);
+			// "true" also asks Firebase if this person still exists. Without it, the
+			// token of a deleted person could create the user again for up to an hour.
+			return firebase.verifyIdToken(firebaseToken, true);
 		}
 		catch (FirebaseAuthException error) {
 			AuthErrorCode reason = error.getAuthErrorCode();
-			if (reason == AuthErrorCode.INVALID_ID_TOKEN || reason == AuthErrorCode.EXPIRED_ID_TOKEN) {
+			if (reason != null && REFUSALS.contains(reason)) {
 				throw new ApiException(HttpStatus.UNAUTHORIZED, "unauthorized");
 			}
 			// Not the fault of the token. For example, Google cannot be reached.

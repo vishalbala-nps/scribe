@@ -103,6 +103,19 @@ class DatabaseTest {
 	}
 
 	@Test
+	void nothingCanBeSavedForADeletedUser() {
+		User anna = newUser();
+		transaction.executeWithoutResult(status -> entities.remove(entities.find(User.class, anna.getId())));
+
+		assertThatThrownBy(() -> transaction.executeWithoutResult(status -> entities.persist(
+				new Note(entities.getReference(User.class, anna.getId()), null, "Late", "", NOW))))
+				.isInstanceOf(DataIntegrityViolationException.class);
+		assertThatThrownBy(() -> transaction.executeWithoutResult(status -> entities.persist(
+				new Folder(entities.getReference(User.class, anna.getId()), null, "Late", NOW))))
+				.isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
 	void twoUsersCannotShareASignIn() {
 		save(new User("same", NOW));
 

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,6 +25,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /** Which requests need a sign-in, and how our own tokens are signed and checked. */
 @Configuration
@@ -34,7 +36,8 @@ public class SecurityConfig {
 	public static final String ISSUER = "scribe";
 
 	@Bean
-	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+	public SecurityFilterChain securityFilterChain(HttpSecurity http,
+			@Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) throws Exception {
 		http
 				// Uses corsConfigurationSource, before a sign-in is asked for.
 				.cors(Customizer.withDefaults())
@@ -48,7 +51,10 @@ public class SecurityConfig {
 						.anyRequest().authenticated())
 				// Spring reads "Authorization: Bearer ..." and checks it with jwtDecoder.
 				.oauth2ResourceServer(server -> server
-						.jwt(jwt -> jwt.jwtAuthenticationConverter(SecurityConfig::signedInUser)));
+						.jwt(jwt -> jwt.jwtAuthenticationConverter(SecurityConfig::signedInUser))
+						// ApiErrors writes the answer, as for every other error.
+						.authenticationEntryPoint((request, response, error) ->
+								errors.resolveException(request, response, null, error)));
 		return http.build();
 	}
 

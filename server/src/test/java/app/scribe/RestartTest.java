@@ -12,7 +12,6 @@ import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -28,8 +27,8 @@ class RestartTest {
 
 	private ConfigurableApplicationContext start() {
 		return new SpringApplicationBuilder(ScribeApplication.class)
-				.web(WebApplicationType.NONE)
 				.run("--spring.datasource.url=jdbc:h2:file:" + folder.resolve("scribe"),
+						"--server.port=0",
 						"--logging.level.org.hibernate.SQL=debug");
 	}
 

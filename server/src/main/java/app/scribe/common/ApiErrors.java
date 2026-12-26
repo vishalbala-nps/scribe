@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
@@ -27,6 +28,12 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 	@ExceptionHandler(ApiException.class)
 	ResponseEntity<Object> expected(ApiException error) {
 		return answer(error.getStatus(), error.getCode(), new HttpHeaders());
+	}
+
+	/** No token, or a bad one. SecurityConfig passes these on. */
+	@ExceptionHandler(AuthenticationException.class)
+	ResponseEntity<Object> notSignedIn(AuthenticationException error) {
+		return answer(HttpStatus.UNAUTHORIZED, "unauthorized", new HttpHeaders());
 	}
 
 	/** Anything nobody expected. */
@@ -50,7 +57,12 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 	private static ResponseEntity<Object> answer(HttpStatus status, String code, HttpHeaders headers) {
 		ProblemDetail problem = ProblemDetail.forStatus(status);
 		problem.setProperty("code", code);
-		return ResponseEntity.status(status).headers(headers).body(problem);
+		var answer = ResponseEntity.status(status).headers(headers);
+		if (status == HttpStatus.UNAUTHORIZED) {
+			// HTTP requires a 401 to say which kind of sign-in is expected.
+			answer.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+		}
+		return answer.body(problem);
 	}
 
 	/** Keeps the types and places of an error, which are enough to find it. */

@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -70,7 +71,7 @@ class SignInTest {
 		FirebaseToken token = mock(FirebaseToken.class);
 		when(token.getUid()).thenReturn(person);
 		when(token.isEmailVerified()).thenReturn(emailVerified);
-		doReturn(token).when(firebase).verifyIdToken("firebase-token-of-" + person);
+		doReturn(token).when(firebase).verifyIdToken("firebase-token-of-" + person, true);
 		return "firebase-token-of-" + person;
 	}
 
@@ -179,6 +180,18 @@ class SignInTest {
 		assertThat(output).doesNotContain(token);
 	}
 
+	/** The token itself is still good, but Firebase no longer wants this person. */
+	@ParameterizedTest
+	@EnumSource(names = {"USER_NOT_FOUND", "USER_DISABLED", "REVOKED_ID_TOKEN"})
+	void whoeverFirebaseNoLongerAcceptsIsRefused(AuthErrorCode reason) throws Exception {
+		doThrow(new FirebaseAuthException(ErrorCode.NOT_FOUND, "secret", null, null, reason))
+				.when(firebase).verifyIdToken("gone", true);
+
+		exchange("gone")
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("unauthorized"));
+	}
+
 	private static String unsignedFirebaseToken(String kind) {
 		String project = kind.equals("other-project") ? "other-project" : "scribe-test";
 		long now = Instant.now().getEpochSecond();
@@ -205,7 +218,7 @@ class SignInTest {
 	@Test
 	void ifGooglesKeysCannotBeReachedItIsOurError(CapturedOutput output) throws Exception {
 		doThrow(new FirebaseAuthException(ErrorCode.UNKNOWN, "secret", null, null,
-				AuthErrorCode.CERTIFICATE_FETCH_FAILED)).when(firebase).verifyIdToken("no-keys");
+				AuthErrorCode.CERTIFICATE_FETCH_FAILED)).when(firebase).verifyIdToken("no-keys", true);
 
 		exchange("no-keys")
 				.andExpect(status().isInternalServerError())

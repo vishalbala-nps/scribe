@@ -5,10 +5,12 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import app.scribe.account.User;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
@@ -18,6 +20,7 @@ import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
@@ -39,6 +42,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /** Which requests get an answer, and which of our own tokens count. */
@@ -57,6 +61,12 @@ class SecurityTest {
 
 	@Autowired
 	private MockMvc mvc;
+
+	@Autowired
+	private EntityManager entities;
+
+	@Autowired
+	private TransactionTemplate transaction;
 
 	@Autowired
 	@Qualifier("requestMappingHandlerMapping")
@@ -101,6 +111,16 @@ class SecurityTest {
 				.andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
 	}
 
+	@Test
+	void withoutATokenTheAnswerSaysWhy() throws Exception {
+		mvc.perform(get("/api/v1/me"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(header().string("WWW-Authenticate", "Bearer"))
+				.andExpect(jsonPath("$.status").value(401))
+				.andExpect(jsonPath("$.code").value("unauthorized"));
+	}
+
 	private static JWTClaimsSet.Builder claims() {
 		return new JWTClaimsSet.Builder()
 				.subject(ANNA.toString())
@@ -117,17 +137,22 @@ class SecurityTest {
 
 	@Test
 	void onlyTheTokenDecidesWhoIsAsking() throws Exception {
+		User anna = new User("security-anna", Instant.now());
+		transaction.executeWithoutResult(status -> entities.persist(anna));
+		String token = sign(claims().subject(anna.getId().toString()).build(), KEY);
 		String ben = UUID.randomUUID().toString();
 
-		mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + sign(claims().build(), KEY))
+		mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token)
 						.param("id", ben).param("userId", ben)
 						.header("X-User-Id", ben)
 						.contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + ben + "\"}"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.id").value(ANNA.toString()))
+				.andExpect(jsonPath("$.id").value(anna.getId().toString()))
 				.andExpect(header().doesNotExist("Set-Cookie"));
 		// Nothing is remembered: the next request needs the token again.
 		mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
+		// An address that does not exist shows that the bad tokens below are really bad.
+		mvc.perform(get("/nope").header("Authorization", "Bearer " + token)).andExpect(status().isNotFound());
 	}
 
 	static Stream<Arguments> badTokens() throws Exception {
@@ -154,8 +179,11 @@ class SecurityTest {
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("badTokens")
 	void aBadTokenIsRefusedAndNeverRepeated(String name, String token, CapturedOutput output) throws Exception {
-		var answer = mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
+		var answer = mvc.perform(get("/nope").header("Authorization", "Bearer " + token))
 				.andExpect(status().isUnauthorized())
+				.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+				.andExpect(jsonPath("$.code").value("unauthorized"))
+				.andExpect(jsonPath("$.detail").doesNotExist())
 				.andReturn().getResponse();
 
 		assertThat(answer.getContentAsString()).doesNotContain(token);
