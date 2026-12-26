@@ -1,9 +1,10 @@
 package app.scribe.account;
 
+import app.scribe.folders.FolderRepository;
+import app.scribe.notes.NoteRepository;
 import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
-import jakarta.persistence.EntityManager;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -15,14 +16,16 @@ class AccountDeletion {
 
 	private final FirebaseAuth firebase;
 	private final UserRepository users;
-	private final EntityManager entities;
+	private final NoteRepository notes;
+	private final FolderRepository folders;
 	private final TransactionTemplate transaction;
 
-	AccountDeletion(FirebaseAuth firebase, UserRepository users, EntityManager entities,
+	AccountDeletion(FirebaseAuth firebase, UserRepository users, NoteRepository notes, FolderRepository folders,
 			TransactionTemplate transaction) {
 		this.firebase = firebase;
 		this.users = users;
-		this.entities = entities;
+		this.notes = notes;
+		this.folders = folders;
 		this.transaction = transaction;
 	}
 
@@ -38,11 +41,9 @@ class AccountDeletion {
 
 		// All or nothing: an error undoes the earlier steps.
 		transaction.executeWithoutResult(status -> {
-			run("delete from Note n where n.owner.id = :userId", userId);
-			// Some databases check each row on its own, and refuse to delete a folder
-			// while another one is still inside it.
-			run("update Folder f set f.parentId = null where f.owner.id = :userId", userId);
-			run("delete from Folder f where f.owner.id = :userId", userId);
+			notes.deleteAllOf(userId);
+			folders.unlinkAllOf(userId);
+			folders.deleteAllOf(userId);
 			users.delete(userId);
 		});
 	}
@@ -57,9 +58,5 @@ class AccountDeletion {
 				throw new IllegalStateException("Firebase could not delete a user", error);
 			}
 		}
-	}
-
-	private void run(String command, UUID userId) {
-		entities.createQuery(command).setParameter("userId", userId).executeUpdate();
 	}
 }

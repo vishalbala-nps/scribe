@@ -85,6 +85,24 @@ public class Note {
 		this.updatedAt = now;
 	}
 
+	/** The time only changes if the title or the text really does. */
+	void changeText(String title, String content, Instant now) {
+		if (title.equals(getTitle()) && content.equals(getContent())) {
+			return;
+		}
+		this.title = title;
+		this.content = content;
+		this.updatedAt = now;
+	}
+
+	void setPinned(boolean pinned) {
+		this.pinned = pinned;
+	}
+
+	void setFolderId(UUID folderId) {
+		this.folderId = folderId;
+	}
+
 	public UUID getId() {
 		return id;
 	}

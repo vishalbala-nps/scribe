@@ -1,0 +1,77 @@
+package app.scribe.notes;
+
+import app.scribe.notes.NoteService.NotePage;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/** The addresses for notes. "userId" always comes from the token. */
+@RestController
+@RequestMapping("/api/v1/notes")
+class NoteController {
+
+	private final NoteService notes;
+
+	NoteController(NoteService notes) {
+		this.notes = notes;
+	}
+
+	// What a client may send. A field that is missing is null, others are ignored.
+
+	record NewNote(String title, String content, UUID folderId) {
+	}
+
+	record NoteChange(String title, String content, Boolean pinned) {
+	}
+
+	record Move(UUID folderId) {
+	}
+
+	@GetMapping
+	NotePage list(@AuthenticationPrincipal UUID userId,
+			@RequestParam(defaultValue = "0") int page,
+			@RequestParam(defaultValue = "50") int limit,
+			@RequestParam(required = false) UUID folderId,
+			@RequestParam(required = false) Boolean pinned) {
+		return notes.list(userId, folderId, pinned, page, limit);
+	}
+
+	@PostMapping
+	@ResponseStatus(HttpStatus.CREATED)
+	FullNote create(@AuthenticationPrincipal UUID userId, @RequestBody NewNote note) {
+		return notes.create(userId, note.title(), note.content(), note.folderId());
+	}
+
+	@GetMapping("/{id}")
+	FullNote open(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
+		return notes.open(userId, id);
+	}
+
+	@PatchMapping("/{id}")
+	NoteSummary change(@AuthenticationPrincipal UUID userId, @PathVariable UUID id, @RequestBody NoteChange change) {
+		return notes.change(userId, id, change.title(), change.content(), change.pinned());
+	}
+
+	/** Its own address, because in a change "no folder" and "not mentioned" look the same. */
+	@PutMapping("/{id}/folder")
+	NoteSummary move(@AuthenticationPrincipal UUID userId, @PathVariable UUID id, @RequestBody Move move) {
+		return notes.move(userId, id, move.folderId());
+	}
+
+	@DeleteMapping("/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	void delete(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
+		notes.delete(userId, id);
+	}
+}
