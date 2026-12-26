@@ -28,7 +28,7 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 ## Repository
 
 * `web/` — the website. Run all `npm` commands here.
-* `server/` — the start of the new API, in Java 17 with Spring Boot. So far it only signs people in, and the website does not use it yet: `POST /v1/auth/exchange` takes a Firebase token and gives one of our own, which is valid for 30 days. `GET /v1/me` shows the ID of the user.
+* `server/` — the start of the new API, in Java 17 with Spring Boot. So far it only signs people in, and the website does not use it yet: `POST /api/v1/auth/exchange` takes a Firebase token and gives one of our own, which is valid for 30 days. `GET /api/v1/me` shows the ID of the user.
   Its data is in an H2 file in `server/data/`. To use another database, set `SCRIBE_DB_URL`, `SCRIBE_DB_USER` and `SCRIBE_DB_PASSWORD`, and add its driver to `pom.xml`.
   Its keys are in `server/keys/`, which Git ignores. `./start.sh` passes them on as environment variables. The tests need neither.
   * `firebase.json` (`GOOGLE_APPLICATION_CREDENTIALS`): the key file of a Firebase project, from Project settings → Service accounts → Generate new private key.

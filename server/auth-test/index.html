@@ -154,7 +154,7 @@
 		forgetScribeToken();
 		// "true" asks Firebase for a new token, which knows if the email was verified since.
 		const firebaseToken = await signedIn().getIdToken(true);
-		const answer = await ask("/v1/auth/exchange", {
+		const answer = await ask("/api/v1/auth/exchange", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ firebaseToken }),
@@ -170,7 +170,7 @@
 
 	const me = (getToken) => step("me", async () => {
 		const token = await getToken();
-		show("me", result(await ask("/v1/me", token ? { headers: { Authorization: "Bearer " + token } } : {})));
+		show("me", result(await ask("/api/v1/me", token ? { headers: { Authorization: "Bearer " + token } } : {})));
 	});
 	$("meScribe").onclick = me(() => {
 		if (!scribeToken) throw new Error("Exchange first.");

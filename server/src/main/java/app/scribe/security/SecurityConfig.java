@@ -44,7 +44,7 @@ public class SecurityConfig {
 				.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/actuator/health").permitAll()
-						.requestMatchers(HttpMethod.POST, "/v1/auth/exchange").permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/v1/auth/exchange").permitAll()
 						.anyRequest().authenticated())
 				// Spring reads "Authorization: Bearer ..." and checks it with jwtDecoder.
 				.oauth2ResourceServer(server -> server

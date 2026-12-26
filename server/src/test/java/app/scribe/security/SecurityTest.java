@@ -67,8 +67,8 @@ class SecurityTest {
 	void everyAddressExceptTheExchangeNeedsASignIn() throws Exception {
 		var addresses = new TreeSet<String>(List.of("/", "/nope", "/actuator/env"));
 		mapping.getHandlerMethods().keySet().forEach(address -> addresses.addAll(address.getPatternValues()));
-		assertThat(addresses).contains("/v1/me");
-		assertThat(addresses.remove("/v1/auth/exchange")).isTrue();
+		assertThat(addresses).contains("/api/v1/me");
+		assertThat(addresses.remove("/api/v1/auth/exchange")).isTrue();
 
 		for (String address : addresses) {
 			String filledIn = address.replaceAll("\\{[^}]*}", ANNA.toString());
@@ -81,14 +81,14 @@ class SecurityTest {
 	/** Browsers ask with OPTIONS first, without a token. */
 	@Test
 	void aBrowserMaySendRequestsFromOurWebsite() throws Exception {
-		mvc.perform(options("/v1/me").header("Origin", "http://localhost:5500")
+		mvc.perform(options("/api/v1/me").header("Origin", "http://localhost:5500")
 						.header("Access-Control-Request-Method", "GET")
 						.header("Access-Control-Request-Headers", "authorization,content-type"))
 				.andExpect(status().isOk())
 				.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5500"))
 				.andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
 		// The website can also read a refusal, instead of a "network error".
-		mvc.perform(get("/v1/me").header("Origin", "http://localhost:5500"))
+		mvc.perform(get("/api/v1/me").header("Origin", "http://localhost:5500"))
 				.andExpect(status().isUnauthorized())
 				.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5500"));
 	}
@@ -96,7 +96,7 @@ class SecurityTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"https://example.com", "http://localhost:5501", "https://localhost:5500", "null"})
 	void otherWebsitesMayNot(String website) throws Exception {
-		mvc.perform(options("/v1/me").header("Origin", website).header("Access-Control-Request-Method", "GET"))
+		mvc.perform(options("/api/v1/me").header("Origin", website).header("Access-Control-Request-Method", "GET"))
 				.andExpect(status().isForbidden())
 				.andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
 	}
@@ -119,7 +119,7 @@ class SecurityTest {
 	void onlyTheTokenDecidesWhoIsAsking() throws Exception {
 		String ben = UUID.randomUUID().toString();
 
-		mvc.perform(get("/v1/me").header("Authorization", "Bearer " + sign(claims().build(), KEY))
+		mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + sign(claims().build(), KEY))
 						.param("id", ben).param("userId", ben)
 						.header("X-User-Id", ben)
 						.contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + ben + "\"}"))
@@ -127,7 +127,7 @@ class SecurityTest {
 				.andExpect(jsonPath("$.id").value(ANNA.toString()))
 				.andExpect(header().doesNotExist("Set-Cookie"));
 		// Nothing is remembered: the next request needs the token again.
-		mvc.perform(get("/v1/me")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());
 	}
 
 	static Stream<Arguments> badTokens() throws Exception {
@@ -154,7 +154,7 @@ class SecurityTest {
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("badTokens")
 	void aBadTokenIsRefusedAndNeverRepeated(String name, String token, CapturedOutput output) throws Exception {
-		var answer = mvc.perform(get("/v1/me").header("Authorization", "Bearer " + token))
+		var answer = mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
 				.andExpect(status().isUnauthorized())
 				.andReturn().getResponse();
 

@@ -75,7 +75,7 @@ class SignInTest {
 	}
 
 	private ResultActions exchange(String firebaseToken) throws Exception {
-		return mvc.perform(post("/v1/auth/exchange")
+		return mvc.perform(post("/api/v1/auth/exchange")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"firebaseToken\":\"" + firebaseToken + "\"}"));
 	}
@@ -88,7 +88,7 @@ class SignInTest {
 	}
 
 	private String whoAmI(String token) throws Exception {
-		String answer = mvc.perform(get("/v1/me").header("Authorization", "Bearer " + token))
+		String answer = mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
 				.andExpect(status().isOk())
 				.andReturn().getResponse().getContentAsString();
 		return JsonPath.read(answer, "$.id");
@@ -197,7 +197,7 @@ class SignInTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"{}", "{\"firebaseToken\":null}", "{\"firebaseToken\":\" \"}", "", "null"})
 	void aRequestWithoutATokenIsABadRequest(String body) throws Exception {
-		mvc.perform(post("/v1/auth/exchange").contentType(MediaType.APPLICATION_JSON).content(body))
+		mvc.perform(post("/api/v1/auth/exchange").contentType(MediaType.APPLICATION_JSON).content(body))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("bad_request"));
 	}

@@ -68,7 +68,7 @@ class ApiErrorsTest {
 
 	@Test
 	void theWrongMethodIsRefused() throws Exception {
-		mvc.perform(post("/v1/me"))
+		mvc.perform(post("/api/v1/me"))
 				.andExpect(status().isMethodNotAllowed())
 				.andExpect(jsonPath("$.code").value("method_not_allowed"));
 	}
