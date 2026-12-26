@@ -22,6 +22,7 @@
 
 # server
 /server/target/
+/server/keys/
 *.mv.db
 *.trace.db
 *firebase-adminsdk*.json

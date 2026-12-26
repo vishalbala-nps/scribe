@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -21,6 +22,8 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /** Which requests need a sign-in, and how our own tokens are signed and checked. */
 @Configuration
@@ -33,6 +36,8 @@ public class SecurityConfig {
 	@Bean
 	public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		http
+				// Uses corsConfigurationSource, before a sign-in is asked for.
+				.cors(Customizer.withDefaults())
 				// Each request brings its own token. There are no cookies, so the
 				// protection for cookies (CSRF) is not needed.
 				.csrf(csrf -> csrf.disable())
@@ -50,6 +55,19 @@ public class SecurityConfig {
 	/** The first value is what controllers get from "@AuthenticationPrincipal". */
 	private static UsernamePasswordAuthenticationToken signedInUser(Jwt token) {
 		return new UsernamePasswordAuthenticationToken(UUID.fromString(token.getSubject()), null, List.of());
+	}
+
+	/** Which websites a browser lets call the API. Programs such as curl ignore this. */
+	@Bean
+	public UrlBasedCorsConfigurationSource corsConfigurationSource(
+			@Value("${scribe.allowed-origins}") List<String> websites) {
+		CorsConfiguration rules = new CorsConfiguration();
+		rules.setAllowedOrigins(websites);
+		rules.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
+		rules.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+		UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+		source.registerCorsConfiguration("/**", rules);
+		return source;
 	}
 
 	/** Whoever has this key can sign in as anybody. */

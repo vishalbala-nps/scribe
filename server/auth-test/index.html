@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scribe sign-in test</title>
+<style>
+	body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color-scheme: light dark; }
+	fieldset { margin: 0 0 1rem; border: 1px solid #8888; border-radius: 8px; }
+	legend { font-weight: 600; }
+	label { display: block; margin: .5rem 0; }
+	input { display: block; width: 100%; box-sizing: border-box; padding: .4rem; font: inherit; }
+	button { padding: .4rem .8rem; margin: .25rem .25rem .25rem 0; font: inherit; }
+	pre { background: #8882; padding: .75rem; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; }
+	summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Scribe sign-in test</h1>
+
+<form id="settings">
+	<fieldset>
+		<legend>1. Your Firebase project</legend>
+		<label>Web API key <input id="apiKey" required autocomplete="off"></label>
+		<label>Project ID <input id="projectId" required autocomplete="off" placeholder="scribe-dev"></label>
+		<label>Address of the API <input id="api" required value="http://localhost:8080"></label>
+		<button>Save</button> Remembered in this browser. None of these is a secret.
+	</fieldset>
+</form>
+
+<form id="login">
+	<fieldset>
+		<legend>2. Sign in at Firebase</legend>
+		<label>Email <input id="email" type="email" autocomplete="username"></label>
+		<label>Password <input id="password" type="password" autocomplete="current-password"></label>
+		<button>Sign in</button>
+		<button type="button" id="signUp">Create account</button>
+		<button type="button" id="google">Sign in with Google</button>
+		<br>
+		<button type="button" id="verify">Send verification email</button>
+		<button type="button" id="signOut">Sign out</button>
+		<pre id="user">Not signed in</pre>
+	</fieldset>
+</form>
+
+<fieldset>
+	<legend>3. Exchange for a Scribe token</legend>
+	<button id="exchange">Exchange</button>
+	<pre id="exchanged">–</pre>
+	<details><summary>Firebase token</summary><pre id="firebaseToken">–</pre></details>
+	<details><summary>Scribe token</summary><pre id="scribeToken">–</pre></details>
+</fieldset>
+
+<fieldset>
+	<legend>4. Ask the API who I am</legend>
+	<button id="meScribe">With the Scribe token (200)</button>
+	<button id="meFirebase">With the Firebase token (401)</button>
+	<button id="meNone">Without a token (401)</button>
+	<pre id="me">–</pre>
+</fieldset>
+
+<script type="module">
+	import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+	import {
+		createUserWithEmailAndPassword, getAuth, GoogleAuthProvider, onIdTokenChanged, sendEmailVerification,
+		signInWithEmailAndPassword, signInWithPopup, signOut,
+	} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+
+	const $ = (id) => document.getElementById(id);
+	const show = (id, value) => {
+		$(id).textContent = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+	};
+
+	// Settings
+	const names = ["apiKey", "projectId", "api"];
+	for (const name of names) $(name).value = localStorage.getItem("auth-test." + name) ?? $(name).value;
+	$("settings").onsubmit = (event) => {
+		event.preventDefault();
+		for (const name of names) localStorage.setItem("auth-test." + name, $(name).value.trim());
+		location.reload();
+	};
+
+	let auth = null;
+	let scribeToken = null;
+	const forgetScribeToken = () => {
+		scribeToken = null;
+		show("scribeToken", "–");
+		show("exchanged", "–");
+		show("me", "–");
+	};
+
+	if ($("apiKey").value && $("projectId").value) {
+		auth = getAuth(initializeApp({
+			apiKey: $("apiKey").value,
+			projectId: $("projectId").value,
+			authDomain: $("projectId").value + ".firebaseapp.com",
+		}));
+		onIdTokenChanged(auth, async (user) => {
+			if (!user) {
+				forgetScribeToken();
+				show("user", "Not signed in");
+				show("firebaseToken", "–");
+				return;
+			}
+			const { token, claims } = await user.getIdTokenResult();
+			show("user", { email: claims.email, email_verified: claims.email_verified, firebase_id: user.uid });
+			show("firebaseToken", token);
+		});
+	}
+
+	// Runs a step and shows what went wrong, if anything did.
+	const step = (output, action) => async (event) => {
+		event.preventDefault();
+		try {
+			if (!auth) throw new Error("Fill in step 1 first.");
+			await action();
+		} catch (error) {
+			show(output, "Error: " + (error.code ?? error.message));
+		}
+	};
+	const signedIn = () => {
+		if (!auth.currentUser) throw new Error("Sign in first.");
+		return auth.currentUser;
+	};
+
+	// Firebase
+	const switchTo = (signIn) => step("user", async () => {
+		forgetScribeToken();
+		await signIn();
+	});
+	$("login").onsubmit = switchTo(() => signInWithEmailAndPassword(auth, $("email").value, $("password").value));
+	$("signUp").onclick = switchTo(() => createUserWithEmailAndPassword(auth, $("email").value, $("password").value));
+	$("google").onclick = switchTo(() => signInWithPopup(auth, new GoogleAuthProvider()));
+	$("signOut").onclick = switchTo(() => signOut(auth));
+	$("verify").onclick = step("user", async () => {
+		await sendEmailVerification(signedIn());
+		show("user", "Email sent. Click the link in it, then press Exchange.");
+	});
+
+	// The API
+	const ask = async (path, options) => {
+		let response;
+		try {
+			response = await fetch($("api").value + path, options);
+		} catch {
+			throw new Error("No answer. Is the API running, and is this page open at http://localhost:5500?");
+		}
+		const text = await response.text();
+		return { status: response.status, body: text ? JSON.parse(text) : null };
+	};
+	const result = ({ status, body }) => `${status}\n${body ? JSON.stringify(body, null, 2) : "(empty answer)"}`;
+
+	$("exchange").onclick = step("exchanged", async () => {
+		forgetScribeToken();
+		// "true" asks Firebase for a new token, which knows if the email was verified since.
+		const firebaseToken = await signedIn().getIdToken(true);
+		const answer = await ask("/v1/auth/exchange", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ firebaseToken }),
+		});
+		if (answer.status === 200) {
+			scribeToken = answer.body.token;
+			show("scribeToken", scribeToken);
+			show("exchanged", `200\nValid for ${answer.body.expiresInSeconds / 86400} days`);
+		} else {
+			show("exchanged", result(answer));
+		}
+	});
+
+	const me = (getToken) => step("me", async () => {
+		const token = await getToken();
+		show("me", result(await ask("/v1/me", token ? { headers: { Authorization: "Bearer " + token } } : {})));
+	});
+	$("meScribe").onclick = me(() => {
+		if (!scribeToken) throw new Error("Exchange first.");
+		return scribeToken;
+	});
+	$("meFirebase").onclick = me(() => signedIn().getIdToken());
+	$("meNone").onclick = me(() => null);
+</script>
+</body>
+</html>

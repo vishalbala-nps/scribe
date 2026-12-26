@@ -3,6 +3,7 @@ package app.scribe.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -74,6 +76,29 @@ class SecurityTest {
 				mvc.perform(request(method, filledIn)).andExpect(status().isUnauthorized());
 			}
 		}
+	}
+
+	/** Browsers ask with OPTIONS first, without a token. */
+	@Test
+	void aBrowserMaySendRequestsFromOurWebsite() throws Exception {
+		mvc.perform(options("/v1/me").header("Origin", "http://localhost:5500")
+						.header("Access-Control-Request-Method", "GET")
+						.header("Access-Control-Request-Headers", "authorization,content-type"))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5500"))
+				.andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+		// The website can also read a refusal, instead of a "network error".
+		mvc.perform(get("/v1/me").header("Origin", "http://localhost:5500"))
+				.andExpect(status().isUnauthorized())
+				.andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5500"));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"https://example.com", "http://localhost:5501", "https://localhost:5500", "null"})
+	void otherWebsitesMayNot(String website) throws Exception {
+		mvc.perform(options("/v1/me").header("Origin", website).header("Access-Control-Request-Method", "GET"))
+				.andExpect(status().isForbidden())
+				.andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
 	}
 
 	private static JWTClaimsSet.Builder claims() {
