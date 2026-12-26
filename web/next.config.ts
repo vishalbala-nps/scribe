@@ -10,6 +10,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
     allowedDevOrigins: ['192.168.1.18'],
+    // Keeps `next dev` from adding upgrade instructions for AI tools to AGENTS.md.
+    experimental: { agentUpgrade: false },
     async headers() {
         return [{ source: "/:path*", headers: securityHeaders }]
     },

@@ -1,4 +1,5 @@
 {
+  "eslint.workingDirectories": ["web"],
   "deno.enablePaths": [
     "supabase/functions"
   ],

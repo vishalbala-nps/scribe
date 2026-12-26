@@ -25,6 +25,11 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 * [CodeMirror 6](https://codemirror.net/) — Source mode with `cm6-theme-basic-dark`
 * [next-themes](https://github.com/pacocoursey/next-themes) — Dark mode
 
+## Repository
+
+* `web/` — the website. Run all `npm` commands here.
+* `supabase/` — database migrations and the account deletion function. Run `supabase` commands from the root.
+
 ## Local Setup
 
 ### Prerequisites
@@ -36,13 +41,13 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 
 ```bash
 git clone https://github.com/vishalbala-nps/scribe.git
-cd scribe
+cd scribe/web
 npm install
 ```
 
 ### 2. Set up environment variables
 
-Create a file named `.env.local` in the project root with these two values. Git ignores it.
+Create a file named `.env.local` in `web/` with these two values. Git ignores it.
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=<your project URL>
@@ -52,6 +57,8 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=<your anon key>
 You can find these in your Supabase project under **Settings → API**.
 
 ### 3. Apply the database schema
+
+From the root of the repository:
 
 ```bash
 supabase link --project-ref <your-project-ref>
@@ -72,6 +79,8 @@ To enable **Google OAuth**:
 
 ### 5. Run the app
 
+In `web/`:
+
 ```bash
 npm run dev
 ```
@@ -81,7 +90,7 @@ Open [http://localhost:3000](http://localhost:3000).
 ## Deployment (Vercel)
 
 1. Push the repo to GitHub
-2. Import the project on [Vercel](https://vercel.com/)
+2. Import the project on [Vercel](https://vercel.com/) and set **Root Directory** to `web`
 3. Add the environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) under **Settings → Environment Variables**
 4. Deploy
 
@@ -91,6 +100,8 @@ After the first deploy, update your Supabase Auth settings:
 * **Redirect URLs** → add [`https://your-app.vercel.app/auth/callback`](https://your-app.vercel.app/auth/callback)
 
 ## Scripts
+
+In `web/`:
 
 ```bash
 npm run dev        # Start development server
@@ -104,9 +115,9 @@ npm run test:e2e   # Build, then run browser tests against a fake Supabase
 
 ## Tests
 
-Unit tests are in `tests/unit`. Browser tests are in `tests/e2e` and use a small fake Supabase server on your own computer, so they never touch a real project. Install the test browser once with `npx playwright install chromium`.
+Unit tests are in `web/tests/unit`. Browser tests are in `web/tests/e2e` and use a small fake Supabase server on your own computer, so they never touch a real project. Install the test browser once with `npx playwright install chromium`.
 
-`npm run test:e2e` leaves a build in `.next` that only works with the fake server. Run `npm run build` again before `npm run start`.
+`npm run test:e2e` leaves a build in `web/.next` that only works with the fake server. Run `npm run build` again before `npm run start`.
 
 GitHub Actions runs type checking, linting and all tests on every push.
 

@@ -1,6 +1,6 @@
 # dependencies
-/node_modules
-/.pnp
+/web/node_modules
+/web/.pnp
 .pnp.*
 .yarn/*
 !.yarn/patches
@@ -9,16 +9,16 @@
 !.yarn/versions
 
 # testing
-/coverage
-/playwright-report/
-/test-results/
+/web/coverage
+/web/playwright-report/
+/web/test-results/
 
 # next.js
-/.next/
-/out/
+/web/.next/
+/web/out/
 
 # production
-/build
+/web/build
 
 # misc
 .DS_Store
