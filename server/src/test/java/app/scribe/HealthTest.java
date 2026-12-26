@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
@@ -32,6 +33,7 @@ class HealthTest {
 	}
 
 	@ParameterizedTest
+	@WithMockUser
 	@ValueSource(strings = {"/actuator", "/actuator/env", "/actuator/beans", "/actuator/heapdump", "/actuator/loggers"})
 	void nothingElseAboutTheProgramIsShown(String address) throws Exception {
 		mvc.perform(get(address)).andExpect(status().isNotFound());

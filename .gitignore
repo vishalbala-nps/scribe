@@ -24,6 +24,7 @@
 /server/target/
 *.mv.db
 *.trace.db
+*firebase-adminsdk*.json
 .idea/
 *.iml
 
