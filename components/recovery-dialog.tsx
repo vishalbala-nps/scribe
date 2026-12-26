@@ -1,5 +1,6 @@
 "use client"
 
+import { Folder } from "lucide-react"
 import { useState } from "react"
 import {
   AlertDialog,
@@ -10,7 +11,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
-import type { RecoveryItem, RecoveryKind } from "@/lib/autosave/recovery"
+import type { NoteText } from "@/lib/autosave/drafts"
+import type { RecoveryKind } from "@/lib/autosave/recovery"
 
 const WORDING: Record<RecoveryKind, { explanation: string; keep: string }> = {
   restore: {
@@ -19,7 +21,7 @@ const WORDING: Record<RecoveryKind, { explanation: string; keep: string }> = {
   },
   copy: {
     explanation:
-      "This text was not saved, and the note has been changed somewhere else since. You can keep your text as a separate note.",
+      "This text may not have been saved, and the note has been changed since. You can keep this text as a separate note.",
     keep: "Save as a copy",
   },
   new: {
@@ -30,28 +32,45 @@ const WORDING: Record<RecoveryKind, { explanation: string; keep: string }> = {
 
 /** Offers one piece of unsaved text. It closes only when the user chooses. */
 export function RecoveryDialog({
-  item,
+  kind,
+  text,
+  location,
+  position,
   onKeep,
   onDiscard,
 }: {
-  item: RecoveryItem
+  kind: RecoveryKind
+  text: NoteText
+  /** The folder path of the note. */
+  location: string
+  /** For example "1 of 3", when there is more than one. */
+  position?: string
   onKeep: () => Promise<void>
   onDiscard: () => void
 }) {
   const [busy, setBusy] = useState(false)
-  const { explanation, keep } = WORDING[item.kind]
+  const { explanation, keep } = WORDING[kind]
 
   return (
     <AlertDialog open>
       <AlertDialogContent onEscapeKeyDown={(event) => event.preventDefault()}>
         <AlertDialogHeader>
-          <AlertDialogTitle>Unsaved text found</AlertDialogTitle>
+          <AlertDialogTitle>
+            Unsaved text found
+            {position && (
+              <span className="ml-2 text-sm font-normal text-muted-foreground">{position}</span>
+            )}
+          </AlertDialogTitle>
           <AlertDialogDescription>{explanation}</AlertDialogDescription>
         </AlertDialogHeader>
+        <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <Folder className="size-3.5 shrink-0" />
+          <span className="break-words min-w-0">{location}</span>
+        </p>
         <div className="max-h-48 min-w-0 overflow-y-auto rounded-md border border-border p-3 text-sm">
-          <p className="font-medium break-words">{item.text.title || "No Title"}</p>
+          <p className="font-medium break-words">{text.title || "No Title"}</p>
           <p className="mt-1 break-words whitespace-pre-wrap text-muted-foreground">
-            {item.text.content.slice(0, 2000)}
+            {text.content.slice(0, 2000)}
           </p>
         </div>
         <AlertDialogFooter>

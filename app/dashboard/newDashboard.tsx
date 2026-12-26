@@ -1,6 +1,5 @@
 "use client"
 
-import dynamic from "next/dynamic"
 import { useState, useEffect, useRef, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -12,13 +11,14 @@ import type { Note, Folder } from "@/lib/types"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useSidebar } from "@/lib/sidebar-context"
-import { buildFolderTree, collectDescendantIds } from "@/lib/tree"
+import { buildFolderTree, collectDescendantIds, folderPath } from "@/lib/tree"
 import { toNote } from "@/lib/notes"
 import type { NotePatch } from "@/lib/autosave/autosave"
 import type { NoteText } from "@/lib/autosave/drafts"
 import type { RecoveryItem } from "@/lib/autosave/recovery"
 import { useAutosaveStatus } from "@/hooks/use-autosave"
 import { useAutosaveContext } from "@/components/autosave-provider"
+import { DraftRecovery } from "@/components/draft-recovery"
 import { RecoveryDialog } from "@/components/recovery-dialog"
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter,
@@ -34,8 +34,6 @@ import {
 import { NoteListItem } from "@/components/note-list-item"
 import { FolderTreeItem } from "@/components/folder-tree-item"
 import { NoteEditor } from "@/components/note-editor"
-
-const DraftRecovery = dynamic(() => import("@/components/draft-recovery"), { ssr: false })
 
 
 function startOfDay(d: Date) {
@@ -66,17 +64,6 @@ function groupNotesByDate(notes: Note[]): { label: string; notes: Note[] }[] {
   }
 
   return groups.filter(g => g.notes.length > 0)
-}
-
-function getFolderBreadcrumb(folderId: number, folders: Folder[]): { id: number; name: string }[] {
-  const path: { id: number; name: string }[] = []
-  let current: Folder | undefined = folders.find(f => f.id === folderId)
-  while (current) {
-    path.unshift({ id: current.id, name: current.name })
-    const parentId = current.parent_id
-    current = parentId !== null ? folders.find(f => f.id === parentId) : undefined
-  }
-  return path
 }
 
 export default function NewDashboard({
@@ -113,6 +100,8 @@ export default function NewDashboard({
   const [moveNoteTargetNoteId, setMoveNoteTargetNoteId] = useState<number | null>(null)
   const [moveNoteSelectedFolder, setMoveNoteSelectedFolder] = useState<number | null>(null)
   const [isMovingNote, setIsMovingNote] = useState(false)
+  // Goes up when text is restored, so an open editor shows the new text.
+  const [editorVersion, setEditorVersion] = useState(0)
   const { open: sidebarOpen, toggle: toggleSidebar } = useSidebar()
   const importInputRef = useRef<HTMLInputElement>(null)
 
@@ -159,7 +148,7 @@ export default function NewDashboard({
     : (folderMap.get(selectedFolderId) ?? "Notes")
 
   const breadcrumbSegments = selectedFolderId !== null
-    ? [{ id: null as number | null, name: "All Notes" }, ...getFolderBreadcrumb(selectedFolderId, folders)]
+    ? [{ id: null as number | null, name: "All Notes" }, ...folderPath(folders, selectedFolderId)]
     : null
 
   // Save a note as soon as it is no longer the open one.
@@ -212,14 +201,15 @@ export default function NewDashboard({
     const note = latestNotes.current.find(n => n.id === id)
     if (!note) return
     setNotes(prev => prev.map(n => n.id === id ? { ...n, ...patch } : n))
-    autosave.edit(id, patch, { title: note.title, content: note.content }, note.created_at)
+    autosave.edit(id, patch, note, note.created_at)
   }
 
-  /** Keeps text whose own note cannot be used, as a note at the top level. */
-  async function saveAsNewNote({ title, content }: NoteText): Promise<boolean> {
+  /** Keeps text as another note, in the same folder if that still exists. */
+  async function saveAsNewNote({ title, content }: NoteText, folder: number | null): Promise<boolean> {
+    const target = folders.some(f => f.id === folder) ? folder : null
     const { data, error } = await supabase
       .from("Notes")
-      .insert({ title, content })
+      .insert({ title, content, folder: target })
       .select()
       .single()
     if (error || !data) { toast.error("Failed to create note"); return false }
@@ -232,7 +222,16 @@ export default function NewDashboard({
     const patch: NotePatch = {}
     for (const key of changed) patch[key] = text[key]
     updateNote(noteId, patch)
+    // This tab's own copy has to exist before the old draft is removed.
+    autosave.writeDrafts()
+    setEditorVersion(prev => prev + 1)
     void autosave.flush(noteId)
+  }
+
+  /** For example "All Notes › Work › Trips". */
+  function locationOf(folder: number | null) {
+    if (folder !== null && !folders.some(f => f.id === folder)) return "a deleted folder"
+    return ["All Notes", ...folderPath(folders, folder).map(f => f.name)].join(" › ")
   }
 
   function forgetMissingNote(id: number) {
@@ -622,6 +621,7 @@ export default function NewDashboard({
 
       {/* ── Editor ─────────────────────────────────────────────────────────── */}
       <NoteEditor
+        key={editorVersion}
         note={selected}
         status={selected ? autosave.statusOf(selected.id) : "idle"}
         problem={autosave.anyProblem()}
@@ -636,16 +636,19 @@ export default function NewDashboard({
       />
 
       <DraftRecovery
-        loadedNotes={initialNotes}
+        latestNotes={latestNotes}
+        locationOf={locationOf}
         onRestore={restoreDraft}
-        onSaveAsNew={item => saveAsNewNote(item.text)}
+        onSaveAsNew={item => saveAsNewNote(item.text, item.folder)}
       />
       {missingNote && (
         <RecoveryDialog
           key={missingNote.id}
-          item={{ noteId: missingNote.id, kind: "new", text: missingNote.text, changed: [] }}
+          kind="new"
+          text={missingNote.text}
+          location={locationOf(missingNote.folder)}
           onKeep={async () => {
-            if (await saveAsNewNote(missingNote.text)) forgetMissingNote(missingNote.id)
+            if (await saveAsNewNote(missingNote.text, missingNote.folder)) forgetMissingNote(missingNote.id)
           }}
           onDiscard={() => forgetMissingNote(missingNote.id)}
         />

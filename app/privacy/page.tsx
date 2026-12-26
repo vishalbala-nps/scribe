@@ -39,6 +39,8 @@ export default function PrivacyPage() {
             <p className="text-sm text-muted-foreground leading-relaxed">
               Your notes and account information are stored securely using Supabase, which is
               hosted on AWS infrastructure. Data is encrypted in transit (TLS) and at rest.
+              Text that has not been saved yet is also kept in your browser, on your device,
+              until it is saved or you sign out.
             </p>
           </section>
 

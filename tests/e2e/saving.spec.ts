@@ -12,6 +12,9 @@ async function savedNote(user: TestUser, id: number) {
   return (await user.state()).notes.find((note) => note.id === id)
 }
 
+const storedDrafts = (page: Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("scribe-draft:")))
+
 test("text from a failed save never ends up in another note", async ({ page, user }) => {
   const a = await user.addNote({ title: "Alpha", content: "a" })
   const b = await user.addNote({ title: "Beta", content: "b" })
@@ -134,47 +137,95 @@ test("closing the tab warns about unsaved text and still saves it", async ({ pag
   await expect.poll(async () => (await savedNote(user, note.id))?.title).toBe("Alpha closed")
 })
 
-test("a draft ends with its tab and is not offered in a new one", async ({ page, context, user }) => {
-  const note = await user.addNote({ title: "Alpha", content: "a" })
+test("a draft is offered after its tab was closed, but not while it is open", async ({
+  page,
+  context,
+  user,
+}) => {
+  const work = await user.addFolder({ name: "Work" })
+  const trips = await user.addFolder({ name: "Trips", parent_id: work.id })
+  const note = await user.addNote({ title: "Alpha", content: "a", folder: trips.id })
   await user.signIn(page)
   await open(page, /Alpha/)
-  await user.failNext({ method: "PATCH", table: "Notes", id: note.id })
+  // This save never gets an answer, so only the draft has the text.
+  await user.holdNext({ method: "PATCH", table: "Notes", id: note.id })
   await title(page).fill("Alpha two")
-  await expect(page.getByText("Not saved, retrying")).toBeVisible()
+  await expect.poll(async () => (await user.state()).held).toBe(1)
 
   const other = await context.newPage()
   await other.goto("/dashboard")
   await expect(other.getByRole("button", { name: /Alpha/ })).toBeVisible()
+  // Longer than a new tab waits for another tab to let go of its drafts.
+  await other.waitForTimeout(1500)
   await expect(other.getByRole("alertdialog")).toBeHidden()
+
+  await page.close()
+  await other.reload()
+  const dialog = other.getByRole("alertdialog")
+  await expect(dialog.getByText("Alpha two")).toBeVisible()
+  await expect(dialog.getByText("All Notes › Work › Trips")).toBeVisible()
+  await dialog.getByRole("button", { name: "Restore" }).click()
+  await expect.poll(async () => (await savedNote(user, note.id))?.title).toBe("Alpha two")
+  await expect.poll(() => storedDrafts(other)).toEqual([])
+})
+
+test("several unsaved notes are offered one after another", async ({ page, context, user }) => {
+  const a = await user.addNote({ title: "Alpha", content: "a" })
+  const b = await user.addNote({ title: "Beta", content: "b" })
+  await user.signIn(page)
+  // Neither save ever gets an answer, so only the drafts have the text.
+  await user.holdNext({ method: "PATCH", table: "Notes", id: a.id })
+  await user.holdNext({ method: "PATCH", table: "Notes", id: b.id })
+  await open(page, /Alpha/)
+  await title(page).fill("Alpha two")
+  await open(page, /Beta/)
+  await title(page).fill("Beta two")
+  await expect.poll(async () => (await user.state()).held).toBe(2)
+  await page.close()
+
+  const reopened = await context.newPage()
+  await reopened.goto("/dashboard")
+  const dialog = reopened.getByRole("alertdialog")
+  await expect(dialog.getByText("1 of 2")).toBeVisible()
+  await dialog.getByRole("button", { name: "Restore" }).click()
+  await expect(dialog.getByText("2 of 2")).toBeVisible()
+  await dialog.getByRole("button", { name: "Restore" }).click()
+  await expect(dialog).toBeHidden()
+  await expect.poll(async () => (await savedNote(user, a.id))?.title).toBe("Alpha two")
+  await expect.poll(async () => (await savedNote(user, b.id))?.title).toBe("Beta two")
 })
 
 test("a draft never overwrites a note that changed elsewhere", async ({ page, user }) => {
-  const note = await user.addNote({ title: "Alpha", content: "a" })
+  const work = await user.addFolder({ name: "Work" })
+  const note = await user.addNote({ title: "Alpha", content: "a", folder: work.id })
   await user.signIn(page)
   await open(page, /Alpha/)
   await editor(page).waitFor()
   await page.evaluate(
-    ([userId, id]) => {
-      sessionStorage.setItem(
-        `scribe-draft:${userId}:${id}`,
+    ([userId, id, folder]) => {
+      localStorage.setItem(
+        `scribe-draft:${userId}:closed-tab:${id}`,
         JSON.stringify({
           text: { title: "Mine", content: "my text" },
           changed: ["title", "content"],
+          folder,
           base: "2020-01-01T00:00:00.000Z",
+          writtenAt: 1,
         })
       )
     },
-    [(note as unknown as { user_id: string }).user_id, note.id] as const
+    [(note as unknown as { user_id: string }).user_id, note.id, work.id] as const
   )
   await page.reload()
 
   const dialog = page.getByRole("alertdialog")
+  await expect(dialog.getByRole("button", { name: "Save as a copy" })).toBeVisible()
   await expect(dialog.getByRole("button", { name: "Restore" })).toBeHidden()
   await dialog.getByRole("button", { name: "Save as a copy" }).click()
   await expect(dialog).toBeHidden()
   expect((await user.state()).notes).toMatchObject([
-    { title: "Alpha", content: "a" },
-    { title: "Mine", content: "my text" },
+    { title: "Alpha", content: "a", folder: work.id },
+    { title: "Mine", content: "my text", folder: work.id },
   ])
 })
 
@@ -252,9 +303,7 @@ test("signing out asks before it discards text, and then clears the draft", asyn
   await logOut()
   await dialog.getByRole("button", { name: "Sign out anyway" }).click()
   await expect(page).toHaveURL("/")
-  expect(
-    await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith("scribe-")))
-  ).toEqual([])
+  expect(await storedDrafts(page)).toEqual([])
 })
 
 test("deleting a folder keeps unsaved text in other notes", async ({ page, user }) => {

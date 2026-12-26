@@ -23,15 +23,17 @@ function setup() {
       }),
     drafts
   )
+  /** What a new tab would find after this one is gone. */
+  const leftovers = async () => (await new DraftStore("user").claimLeftovers()).drafts
   const type = (id: number, patch: NotePatch) =>
-    autosave.edit(id, patch, { title: "T", content: "C" }, BASE)
-  return { autosave, calls, drafts, type }
+    autosave.edit(id, patch, { title: "T", content: "C", folder: 7 }, BASE)
+  return { autosave, calls, leftovers, type }
 }
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 beforeEach(() => {
   vi.useFakeTimers()
-  sessionStorage.clear()
+  localStorage.clear()
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -155,7 +157,7 @@ describe("saving", () => {
     autosave.retryNow()
     await wait(60_000)
     expect(calls).toHaveLength(1)
-    expect(autosave.missing()).toEqual([{ id: 1, text: { title: "ab", content: "C" } }])
+    expect(autosave.missing()).toEqual([{ id: 1, text: { title: "ab", content: "C" }, folder: 7 }])
   })
 })
 
@@ -198,30 +200,28 @@ describe("flush", () => {
 
 describe("drafts", () => {
   it("stores unsaved text soon after typing and removes it once saved", async () => {
-    const { calls, drafts, type } = setup()
+    const { calls, leftovers, type } = setup()
     type(1, { title: "a" })
     await wait(250)
-    expect(drafts.readAll().get(1)).toEqual({
-      text: { title: "a", content: "C" },
-      changed: ["title"],
-      base: BASE,
-    })
+    expect(await leftovers()).toMatchObject([
+      { noteId: 1, text: { title: "a", content: "C" }, changed: ["title"], folder: 7, base: BASE },
+    ])
     await wait(2000)
     await calls[0].finish("saved")
-    expect(drafts.readAll().size).toBe(0)
+    expect(await leftovers()).toEqual([])
   })
 
   it("keeps the draft when the session has ended", async () => {
-    const { autosave, calls, drafts, type } = setup()
+    const { autosave, calls, leftovers, type } = setup()
     type(1, { title: "a" })
     await wait(2000)
     await calls[0].finish("signed-out")
     autosave.pause()
-    expect(drafts.readAll().size).toBe(1)
+    expect(await leftovers()).toHaveLength(1)
   })
 
   it("forgets dropped notes, even if their save is still under way", async () => {
-    const { autosave, calls, drafts, type } = setup()
+    const { autosave, calls, leftovers, type } = setup()
     type(1, { title: "a" })
     await wait(2000)
     autosave.drop(1)
@@ -229,18 +229,18 @@ describe("drafts", () => {
     await wait(60_000)
     expect(calls).toHaveLength(1)
     expect(autosave.hasUnsaved()).toBe(false)
-    expect(drafts.readAll().size).toBe(0)
+    expect(await leftovers()).toEqual([])
   })
 
-  it("clears only this user's drafts", () => {
-    const { autosave, drafts, type } = setup()
+  it("clears only this user's drafts", async () => {
+    const { autosave, leftovers, type } = setup()
     const other = new DraftStore("other")
-    other.write(9, { text: { title: "", content: "" }, changed: [], base: BASE })
+    other.write(9, { text: { title: "", content: "" }, changed: [], folder: null, base: BASE, writtenAt: 0 })
     type(1, { title: "a" })
     autosave.writeDrafts()
     autosave.dropAll()
-    expect(drafts.readAll().size).toBe(0)
-    expect(other.readAll().size).toBe(1)
+    expect(await leftovers()).toEqual([])
+    expect((await new DraftStore("other").claimLeftovers()).drafts).toHaveLength(1)
   })
 
   it("still saves when storage is full or blocked", async () => {
@@ -253,9 +253,9 @@ describe("drafts", () => {
     expect(calls).toHaveLength(1)
   })
 
-  it("ignores stored values it does not understand", () => {
-    sessionStorage.setItem("scribe-draft:user:1", "{broken")
-    sessionStorage.setItem("scribe-draft:user:2", '{"text":1}')
-    expect(new DraftStore("user").readAll().size).toBe(0)
+  it("ignores stored values it does not understand", async () => {
+    localStorage.setItem("scribe-draft:user:old:1", "{broken")
+    localStorage.setItem("scribe-draft:user:old:2", '{"text":1}')
+    expect(await setup().leftovers()).toEqual([])
   })
 })

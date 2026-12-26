@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { buildFolderTree } from "@/lib/tree"
+import { buildFolderTree, folderPath } from "@/lib/tree"
 import type { Folder } from "@/lib/types"
 
 function folder(id: number, name: string, parent_id: number | null): Folder {
@@ -42,5 +42,18 @@ describe("buildFolderTree", () => {
     const before = structuredClone(folders)
     buildFolderTree(folders)
     expect(folders).toEqual(before)
+  })
+})
+
+describe("folderPath", () => {
+  it("lists the folders from the outside in", () => {
+    const folders = [folder(1, "Work", null), folder(2, "Trips", 1)]
+    expect(folderPath(folders, 2).map((f) => f.name)).toEqual(["Work", "Trips"])
+    expect(folderPath(folders, null)).toEqual([])
+  })
+
+  it("ends when folders are in a loop", () => {
+    const folders = [folder(1, "A", 2), folder(2, "B", 1)]
+    expect(folderPath(folders, 1).map((f) => f.name)).toEqual(["B", "A"])
   })
 })

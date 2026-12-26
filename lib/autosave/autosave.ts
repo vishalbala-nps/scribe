@@ -20,6 +20,8 @@ const DRAFT_DELAY = 250
 interface Entry {
   /** The whole text on screen. */
   text: NoteText
+  /** The folder the note was in when the edits began. */
+  folder: number | null
   /** Edits that are not being sent yet. */
   pending: NotePatch | null
   /** Edits in the save that is under way. */
@@ -56,12 +58,18 @@ export class Autosave {
     readonly drafts: DraftStore
   ) {}
 
-  /** Records an edit. `current` is the whole text before it. */
-  edit(id: number, patch: NotePatch, current: NoteText, base: string) {
+  /** Records an edit. `current` is the note as it was before it. */
+  edit(
+    id: number,
+    patch: NotePatch,
+    current: NoteText & { folder: number | null },
+    base: string
+  ) {
     let entry = this.entries.get(id)
     if (!entry) {
       entry = {
-        text: current,
+        text: { title: current.title, content: current.content },
+        folder: current.folder,
         pending: null,
         sending: null,
         running: null,
@@ -244,10 +252,10 @@ export class Autosave {
   }
 
   /** Notes with unsaved text that no longer exist on the server. */
-  missing(): { id: number; text: NoteText }[] {
+  missing(): { id: number; text: NoteText; folder: number | null }[] {
     return [...this.entries]
       .filter(([, entry]) => entry.problem === "missing")
-      .map(([id, { text }]) => ({ id, text }))
+      .map(([id, { text, folder }]) => ({ id, text, folder }))
   }
 
   private writeDraftsSoon() {
@@ -258,9 +266,10 @@ export class Autosave {
   writeDrafts() {
     if (this.draftTimer) clearTimeout(this.draftTimer)
     this.draftTimer = null
-    for (const [id, { sending, pending, text, base }] of this.entries) {
+    const writtenAt = Date.now()
+    for (const [id, { sending, pending, text, folder, base }] of this.entries) {
       const changed = Object.keys({ ...sending, ...pending }) as (keyof NoteText)[]
-      this.drafts.write(id, { text, changed, base })
+      this.drafts.write(id, { text, changed, folder, base, writtenAt })
     }
     for (const id of this.savedIds) this.drafts.remove(id)
   }
@@ -269,6 +278,8 @@ export class Autosave {
   pause() {
     this.paused = true
     this.writeDrafts()
+    // From now on, a new page may offer these drafts.
+    this.drafts.close()
     for (const entry of this.entries.values()) {
       if (entry.timer) clearTimeout(entry.timer)
       entry.timer = null
@@ -277,6 +288,7 @@ export class Autosave {
 
   resume() {
     this.paused = false
+    this.drafts.open()
     for (const [id, entry] of this.entries) {
       if (entry.pending && !entry.running && entry.problem !== "missing") {
         this.schedule(id, entry, TYPING_DELAY)
