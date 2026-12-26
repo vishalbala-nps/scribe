@@ -1,5 +1,6 @@
 import { AutosaveProvider } from "@/components/autosave-provider"
 import { LoadError } from "@/components/load-error"
+import { SingleTab } from "@/components/single-tab"
 import TitleBar from "@/components/titlebar"
 import { UserMenu } from "@/components/user-menu"
 import getNotes from "@/lib/getNotes"
@@ -25,25 +26,27 @@ export default async function DashboardLayout() {
   }
 
   return (
-    <AutosaveProvider key={user.id} userId={user.id}>
-      <SidebarProvider>
-        <div className="flex md:h-screen flex-col md:overflow-hidden">
-          <TitleBar showSidebarToggle>
-            <UserMenu
-              email={user.email ?? ""}
-              name={user.user_metadata?.full_name ?? ""}
-              avatarUrl={user.user_metadata?.avatar_url ?? ""}
-            />
-          </TitleBar>
-          <main className="relative h-dvh md:h-auto md:flex-1 md:overflow-hidden">
-            {loaded ? (
-              <NewDashboard initialNotes={loaded.notes} initialFolders={loaded.folders} />
-            ) : (
-              <LoadError />
-            )}
-          </main>
-        </div>
-      </SidebarProvider>
-    </AutosaveProvider>
+    <SingleTab key={user.id} userId={user.id}>
+      <AutosaveProvider userId={user.id}>
+        <SidebarProvider>
+          <div className="flex md:h-screen flex-col md:overflow-hidden">
+            <TitleBar showSidebarToggle>
+              <UserMenu
+                email={user.email ?? ""}
+                name={user.user_metadata?.full_name ?? ""}
+                avatarUrl={user.user_metadata?.avatar_url ?? ""}
+              />
+            </TitleBar>
+            <main className="relative h-dvh md:h-auto md:flex-1 md:overflow-hidden">
+              {loaded ? (
+                <NewDashboard initialNotes={loaded.notes} initialFolders={loaded.folders} />
+              ) : (
+                <LoadError />
+              )}
+            </main>
+          </div>
+        </SidebarProvider>
+      </AutosaveProvider>
+    </SingleTab>
   )
 }

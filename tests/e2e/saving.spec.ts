@@ -137,7 +137,7 @@ test("closing the tab warns about unsaved text and still saves it", async ({ pag
   await expect.poll(async () => (await savedNote(user, note.id))?.title).toBe("Alpha closed")
 })
 
-test("a draft is offered after its tab was closed, but not while it is open", async ({
+test("a draft is offered after its tab was closed", async ({
   page,
   context,
   user,
@@ -152,15 +152,9 @@ test("a draft is offered after its tab was closed, but not while it is open", as
   await title(page).fill("Alpha two")
   await expect.poll(async () => (await user.state()).held).toBe(1)
 
+  await page.close()
   const other = await context.newPage()
   await other.goto("/dashboard")
-  await expect(other.getByRole("button", { name: /Alpha/ })).toBeVisible()
-  // Longer than a new tab waits for another tab to let go of its drafts.
-  await other.waitForTimeout(1500)
-  await expect(other.getByRole("alertdialog")).toBeHidden()
-
-  await page.close()
-  await other.reload()
   const dialog = other.getByRole("alertdialog")
   await expect(dialog.getByText("Alpha two")).toBeVisible()
   await expect(dialog.getByText("All Notes › Work › Trips")).toBeVisible()
