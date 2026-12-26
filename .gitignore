@@ -22,6 +22,8 @@
 
 # server
 /server/target/
+*.mv.db
+*.trace.db
 .idea/
 *.iml
 

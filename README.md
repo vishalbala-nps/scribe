@@ -29,6 +29,7 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 
 * `web/` — the website. Run all `npm` commands here.
 * `server/` — the start of the new API, in Java 17 with Spring Boot. It only says hello so far, and the website does not use it yet.
+  Its data is in an H2 file in `server/data/`. To use another database, set `SCRIBE_DB_URL`, `SCRIBE_DB_USER` and `SCRIBE_DB_PASSWORD`, and add its driver to `pom.xml`.
   Run `./mvnw spring-boot:run` here to start it on `http://localhost:8080`, and `./mvnw verify` to test it.
 * `supabase/` — database migrations and the account deletion function. Run `supabase` commands from the root.
 

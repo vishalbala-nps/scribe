@@ -1,0 +1,123 @@
+package app.scribe.notes;
+
+import app.scribe.account.User;
+import app.scribe.folders.Folder;
+import jakarta.persistence.CheckConstraint;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.ForeignKey;
+import jakarta.persistence.Id;
+import jakarta.persistence.Index;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinColumns;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.persistence.Version;
+import java.time.Instant;
+import java.util.UUID;
+import org.hibernate.Length;
+
+@Entity
+@Table(name = "notes",
+		// "nullable = false" on the owner does not reach this table, because the link
+		// to the folder uses the same column.
+		check = @CheckConstraint(name = "notes_owner_required", constraint = "user_id is not null"),
+		indexes = {
+				@Index(name = "notes_user_updated", columnList = "user_id, updated_at, id"),
+				@Index(name = "notes_folder", columnList = "folder_id")
+		})
+public class Note {
+
+	@Id
+	@Column(name = "id", length = 36, nullable = false)
+	private UUID id;
+
+	@ManyToOne(fetch = FetchType.LAZY, optional = false)
+	@JoinColumn(name = "user_id", nullable = false, updatable = false,
+			foreignKey = @ForeignKey(name = "notes_user_fk"))
+	private User owner;
+
+	/** Null outside of any folder. */
+	@Column(name = "folder_id", length = 36)
+	private UUID folderId;
+
+	/** Makes the database refuse a folder that belongs to someone else. Never writes. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumns(value = {
+			@JoinColumn(name = "folder_id", referencedColumnName = "id", insertable = false, updatable = false),
+			@JoinColumn(name = "user_id", referencedColumnName = "user_id", insertable = false, updatable = false)
+	}, foreignKey = @ForeignKey(name = "notes_folder_fk"))
+	private Folder folder;
+
+	// Title and text may be null, because Oracle stores "" as null.
+	@Column(name = "title", length = 500)
+	private String title;
+
+	@Column(name = "content", length = Length.LONG32)
+	private String content;
+
+	@Column(name = "pinned", nullable = false)
+	private boolean pinned;
+
+	/** Hibernate counts this up, so an old copy cannot overwrite a newer one. */
+	@Version
+	@Column(name = "version", nullable = false)
+	private Long version;
+
+	@Column(name = "created_at", nullable = false, updatable = false)
+	private Instant createdAt;
+
+	@Column(name = "updated_at", nullable = false)
+	private Instant updatedAt;
+
+	/** For Hibernate. */
+	protected Note() {
+	}
+
+	public Note(User owner, UUID folderId, String title, String content, Instant now) {
+		this.id = UUID.randomUUID();
+		this.owner = owner;
+		this.folderId = folderId;
+		this.title = title;
+		this.content = content;
+		this.createdAt = now;
+		this.updatedAt = now;
+	}
+
+	public UUID getId() {
+		return id;
+	}
+
+	public User getOwner() {
+		return owner;
+	}
+
+	public UUID getFolderId() {
+		return folderId;
+	}
+
+	public String getTitle() {
+		return title == null ? "" : title;
+	}
+
+	public String getContent() {
+		return content == null ? "" : content;
+	}
+
+	public boolean isPinned() {
+		return pinned;
+	}
+
+	public Long getVersion() {
+		return version;
+	}
+
+	public Instant getCreatedAt() {
+		return createdAt;
+	}
+
+	public Instant getUpdatedAt() {
+		return updatedAt;
+	}
+}
