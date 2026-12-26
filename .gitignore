@@ -20,6 +20,11 @@
 # production
 /web/build
 
+# server
+/server/target/
+.idea/
+*.iml
+
 # misc
 .DS_Store
 *.pem
