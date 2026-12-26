@@ -8,7 +8,7 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 
 * **Rich Markdown Editing** — Fully featured Markdown editor supporting bold, italic, underline, strikethrough, headings, blockquotes, lists, tables, and inline code.
 * **Code blocks** — Syntax-highlighted code blocks with language selection (JS, TS, Python, CSS, HTML, JSON)
-* **Images** — Embed images via URL or upload directly into a note
+* **Images** — Embed images via URL
 * **Links** — Insert and edit hyperlinks inline
 * **Auto-save** — Notes save automatically as you type
 * **Download notes** — Export any note as a `.md` file
@@ -18,7 +18,7 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 
 ## Tech Stack
 
-* [Next.js 15](https://nextjs.org/) (App Router)
+* [Next.js 16](https://nextjs.org/) (App Router)
 * [Supabase](https://supabase.com/) — Auth + Postgres database
 * [Tailwind CSS v4](https://tailwindcss.com/) + [shadcn/ui](https://ui.shadcn.com/)
 * [MDXEditor](https://mdxeditor.dev/) — Rich text / Markdown editor
@@ -29,20 +29,25 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 
 ### Prerequisites
 
-* Node.js 18+
+* Node.js 22.12 or newer
 * A [Supabase](https://supabase.com/) project
 
 ### 1. Clone and install
 
 ```bash
-git clone https://github.com/vishalbala-nps/myNotesApp.git
-cd myNotesApp
+git clone https://github.com/vishalbala-nps/scribe.git
+cd scribe
 npm install
 ```
 
 ### 2. Set up environment variables
 
-Copy the `.env.local` file to `.env` and fill in the Supabase URL and API Key.
+Create a file named `.env.local` in the project root with these two values. Git ignores it.
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=<your project URL>
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<your anon key>
+```
 
 You can find these in your Supabase project under **Settings → API**.
 
@@ -93,4 +98,16 @@ npm run build      # Build for production
 npm run lint       # Run ESLint
 npm run typecheck  # Run TypeScript type checking
 npm run format     # Format with Prettier
+npm test           # Run unit tests
+npm run test:e2e   # Build, then run browser tests against a fake Supabase
 ```
+
+## Tests
+
+Unit tests are in `tests/unit`. Browser tests are in `tests/e2e` and use a small fake Supabase server on your own computer, so they never touch a real project. Install the test browser once with `npx playwright install chromium`.
+
+`npm run test:e2e` leaves a build in `.next` that only works with the fake server. Run `npm run build` again before `npm run start`.
+
+GitHub Actions runs type checking, linting and all tests on every push.
+
+If ESLint reports unused suppressions after you fix an old error, run `npx eslint --prune-suppressions`.
