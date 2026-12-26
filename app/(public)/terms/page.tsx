@@ -104,9 +104,10 @@ export default function TermsPage() {
       </main>
 
       <footer className="border-t border-border px-6 py-4 text-center text-xs text-muted-foreground">
-        <Link href="/" className="underline underline-offset-2 hover:text-foreground transition-colors">
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- signed in, this leads to the dashboard, which needs a full page load */}
+        <a href="/" className="underline underline-offset-2 hover:text-foreground transition-colors">
           Back to Scribe
-        </Link>
+        </a>
         {" · "}
         <Link href="/privacy" className="underline underline-offset-2 hover:text-foreground transition-colors">
           Privacy Policy

@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,7 +19,6 @@ interface LoginModalProps {
 }
 
 export function LoginModal({ open, onOpenChange, onSignUpClick }: LoginModalProps) {
-  const router = useRouter()
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [loading, setLoading] = useState(false)
@@ -49,8 +47,10 @@ export function LoginModal({ open, onOpenChange, onSignUpClick }: LoginModalProp
       return
     }
 
-    router.push("/dashboard")
-    router.refresh()
+    // A full page load: the browser keeps using the security policy of the page it
+    // loaded, and the dashboard has a stricter one.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign("/dashboard")
   }
 
   return (

@@ -10,6 +10,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { createClient } from "@/lib/supabase/client"
+import { passwordProblem } from "@/lib/password"
 import { toast } from 'sonner'
 
 interface SignUpDialogProps {
@@ -28,8 +29,9 @@ export function SignUpDialog({ open, onOpenChange, onSignInClick }: SignUpDialog
   async function handleSubmit(e: { preventDefault(): void }) {
     e.preventDefault()
 
-    if (password !== confirm) {
-      toast.error("Passwords do not match")
+    const problem = passwordProblem(password, confirm)
+    if (problem) {
+      toast.error(problem)
       return
     }
 

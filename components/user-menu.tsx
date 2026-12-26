@@ -26,9 +26,11 @@ interface UserMenuProps {
   email: string
   name: string
   avatarUrl?: string
+  /** False for people who only sign in with Google. */
+  hasPassword: boolean
 }
 
-export function UserMenu({ email, name, avatarUrl }: UserMenuProps) {
+export function UserMenu({ email, name, avatarUrl, hasPassword }: UserMenuProps) {
   const router = useRouter()
   const autosave = useAutosaveContext()
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -102,7 +104,7 @@ export function UserMenu({ email, name, avatarUrl }: UserMenuProps) {
         </AlertDialogContent>
       </AlertDialog>
 
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} hasPassword={hasPassword} />
     </>
   )
 }

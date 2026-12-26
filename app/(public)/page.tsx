@@ -31,7 +31,7 @@ const features = [
   {
     icon: Image,
     title: "Images & links",
-    description: "Embed images via URL or upload, and insert inline hyperlinks — all from the toolbar.",
+    description: "Embed images by URL and insert inline hyperlinks — all from the toolbar.",
   },
   {
     icon: FileDown,

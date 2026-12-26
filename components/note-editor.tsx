@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { ChevronLeft, FileText, Loader2, Save, Star, Trash2 } from "lucide-react"
 import type { SaveStatus } from "@/lib/autosave/autosave"
+import { createClient } from "@/lib/supabase/client"
 import type { Note } from "@/lib/types"
 
 const MdxEditor = dynamic(() => import("@/components/mdx-editor"), { ssr: false })
@@ -21,12 +22,19 @@ function SaveIndicator({
 }) {
   const router = useRouter()
 
+  async function signInAgain() {
+    // Removes the session if Supabase no longer accepts it. Its token can still
+    // look valid, and "/" would then lead straight back here.
+    await createClient().auth.getUser()
+    router.push("/")
+  }
+
   if (problem === "signed-out") {
     return (
       <span className="flex items-center gap-1 text-xs text-destructive" role="status">
         Not saved.
         {/* Stays in this tab and page, so the draft is offered after signing in. */}
-        <button className="underline underline-offset-2" onClick={() => router.push("/")}>
+        <button className="underline underline-offset-2" onClick={signInAgain}>
           Sign in again
         </button>
       </span>

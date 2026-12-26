@@ -12,7 +12,7 @@ export default function PrivacyPage() {
         <div className="mx-auto max-w-2xl space-y-10">
           <div className="space-y-2">
             <h1 className="text-3xl font-semibold tracking-tight">Privacy Policy</h1>
-            <p className="text-sm text-muted-foreground">Last updated: June 16, 2026</p>
+            <p className="text-sm text-muted-foreground">Last updated: December 26, 2026</p>
           </div>
 
           <section className="space-y-3">
@@ -47,8 +47,9 @@ export default function PrivacyPage() {
           <section className="space-y-3">
             <h2 className="text-base font-semibold">4. Images</h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Images you upload within notes are stored in a private Supabase Storage bucket
-              and are only accessible to you when authenticated.
+              Scribe does not store images. A note can show an image from another website by
+              its address. Your browser then loads it directly from that website, which can see
+              your IP address.
             </p>
           </section>
 
@@ -104,9 +105,10 @@ export default function PrivacyPage() {
       </main>
 
       <footer className="border-t border-border px-6 py-4 text-center text-xs text-muted-foreground">
-        <Link href="/" className="underline underline-offset-2 hover:text-foreground transition-colors">
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- signed in, this leads to the dashboard, which needs a full page load */}
+        <a href="/" className="underline underline-offset-2 hover:text-foreground transition-colors">
           Back to Scribe
-        </Link>
+        </a>
         {" · "}
         <Link href="/terms" className="underline underline-offset-2 hover:text-foreground transition-colors">
           Terms of Service

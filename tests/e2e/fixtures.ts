@@ -20,6 +20,9 @@ interface State {
   requests: LoggedRequest[]
   /** How many requests are waiting for release(). */
   held: number
+  password: string
+  /** The code in the newest link sent by email. */
+  code: string | null
 }
 
 interface RequestMatch {
@@ -50,8 +53,9 @@ export class TestUser {
     return `${path}?email=${encodeURIComponent(this.email)}`
   }
 
-  create() {
-    return control("users", { email: this.email, password: this.password })
+  /** Signs up. A Google user gets a password only so that the test can sign in. */
+  create({ providers = ["email"] } = {}) {
+    return control("users", { email: this.email, password: this.password, providers })
   }
   async addNote(values: Values<Note>) {
     return (await this.addNotes([values]))[0]
@@ -99,9 +103,39 @@ export class TestUser {
     await dialog.getByRole("button", { name: "Sign in", exact: true }).click()
     await expect(page).toHaveURL("/dashboard")
   }
+  /** Asks for a password reset email and returns the address of its link. */
+  async requestResetLink(page: Page, next = "/reset-password") {
+    await page.goto("/")
+    await page.getByRole("banner").getByRole("button", { name: "Sign in" }).click()
+    await page.getByRole("button", { name: "Forgot password?" }).click()
+    const dialog = page.getByRole("dialog", { name: "Reset password" })
+    await dialog.getByLabel("Email").fill(this.email)
+    await dialog.getByRole("button", { name: "Send reset link" }).click()
+    await expect(page.getByText("we've sent a password reset link")).toBeVisible()
+    const { code } = await this.state()
+    return `/auth/callback?code=${code}&next=${encodeURIComponent(next)}`
+  }
+  async openSettings(page: Page) {
+    await page.getByRole("button", { name: this.email }).click()
+    await page.getByRole("menuitem", { name: "Settings" }).click()
+    return page.getByRole("dialog", { name: "Settings" })
+  }
 }
 
-export const test = base.extend<{ user: TestUser; onlyLocal: void }>({
+export const test = base.extend<{ user: TestUser; onlyLocal: void; cspViolations: string[] }>({
+  // Runs for every test: a page that breaks its own security policy fails the
+  // test. A test that breaks it on purpose empties the list.
+  cspViolations: [
+    async ({ context }, runTest) => {
+      const violations: string[] = []
+      context.on("console", (message) => {
+        if (/Content Security Policy/i.test(message.text())) violations.push(message.text())
+      })
+      await runTest(violations)
+      expect(violations, "blocked by the Content Security Policy").toEqual([])
+    },
+    { auto: true },
+  ],
   // Runs for every test: the browser cannot reach anything outside this
   // computer, and a request the fake does not know fails the test.
   onlyLocal: [

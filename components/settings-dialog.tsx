@@ -31,9 +31,10 @@ const THEMES = [
 interface SettingsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  hasPassword: boolean
 }
 
-export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
+export function SettingsDialog({ open, onOpenChange, hasPassword }: SettingsDialogProps) {
   const { theme, setTheme } = useTheme()
   const router = useRouter()
   const autosave = useAutosaveContext()
@@ -125,10 +126,16 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
           {/* Change password */}
           <div className="border-t border-border pt-4 space-y-3">
             <p className="text-sm font-medium">Security</p>
-            <Button variant="outline" className="w-full gap-2" onClick={() => setChangePasswordOpen(true)}>
-              <KeyRound className="size-4" />
-              Change password
-            </Button>
+            {hasPassword ? (
+              <Button variant="outline" className="w-full gap-2" onClick={() => setChangePasswordOpen(true)}>
+                <KeyRound className="size-4" />
+                Change password
+              </Button>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                You sign in with Google, so there is no Scribe password to change.
+              </p>
+            )}
           </div>
 
           {/* Data export */}

@@ -83,6 +83,7 @@ test("with three tabs, the one I choose is used", async ({ page, context, user }
 test("a tab that does not respond cannot keep the others out", async ({ page, context, user }) => {
   await user.addNote({ title: "Alpha", content: "a" })
   await user.signIn(page)
+  await expect(note(page, /Alpha/)).toBeVisible()
   // Takes the place of a tab that hangs: it holds the lock and never answers.
   await page.evaluate(async () => {
     const held = (await navigator.locks.query()).held ?? []

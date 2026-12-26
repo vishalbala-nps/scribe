@@ -6,7 +6,7 @@
 //   recorded, and the test fixture then fails the test.
 // - Test controls live under /__test__/ and are used through ../fixtures.ts.
 
-import { randomUUID } from "node:crypto"
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto"
 import http from "node:http"
 import { FAKE_SUPABASE_URL, fakeEnv } from "../env.mjs"
 
@@ -15,6 +15,11 @@ const users = new Map()
 /** Requests the fake does not support. */
 const unsupported = []
 let nextId = 1
+/** Signs the tokens. Like current Supabase projects, the public key can be fetched. */
+const keys = generateKeyPairSync("ec", { namedCurve: "P-256" })
+const KEY_ID = randomUUID()
+/** The settings Scribe needs in the Supabase dashboard. */
+const MIN_PASSWORD_LENGTH = 10
 /** Supabase never returns more rows than this in one answer. */
 const MAX_ROWS = 1000
 
@@ -50,30 +55,75 @@ function publicUser(user) {
     aud: "authenticated",
     role: "authenticated",
     email: user.email,
-    app_metadata: { provider: "email" },
+    app_metadata: { provider: user.providers[0], providers: user.providers },
     user_metadata: {},
+    identities: user.providers.map((provider) => ({
+      id: user.id,
+      user_id: user.id,
+      identity_id: `${user.id}-${provider}`,
+      provider,
+    })),
     created_at: user.createdAt,
   }
 }
 
-function newSession(user) {
+function newSession(user, { recovery = false } = {}) {
   const expiresIn = 3600
   const expiresAt = Math.floor(Date.now() / 1000) + expiresIn
-  const token = [
-    base64url({ alg: "HS256", typ: "JWT" }),
+  const unsigned = [
+    base64url({ alg: "ES256", typ: "JWT", kid: KEY_ID }),
     base64url({ sub: user.id, exp: expiresAt, role: "authenticated", session_id: randomUUID() }),
-    "fake-signature",
   ].join(".")
-  user.tokens.add(token)
+  const signature = sign("sha256", Buffer.from(unsigned), {
+    key: keys.privateKey,
+    dsaEncoding: "ieee-p1363",
+  })
+  const token = `${unsigned}.${signature.toString("base64url")}`
+  const refreshToken = randomUUID()
+  user.tokens.set(token, { recovery })
+  user.refreshTokens.add(refreshToken)
   return {
     access_token: token,
     token_type: "bearer",
     expires_in: expiresIn,
     expires_at: expiresAt,
-    refresh_token: randomUUID(),
+    refresh_token: refreshToken,
     user: publicUser(user),
   }
 }
+
+function newUser({ email, password, providers = ["email"] }) {
+  const user = {
+    id: randomUUID(),
+    email,
+    password,
+    providers,
+    createdAt: new Date().toISOString(),
+    tokens: new Map(),
+    refreshTokens: new Set(),
+    /** The newest link sent by email. */
+    link: null,
+    Notes: [],
+    Folders: [],
+    rules: [],
+    held: [],
+    requests: [],
+  }
+  users.set(email, user)
+  return user
+}
+
+function endSessions(user) {
+  user.tokens.clear()
+  user.refreshTokens.clear()
+}
+
+/** "Sends" a link. It only works in the browser that asked for it. */
+function sendLink(user, body, { recovery }) {
+  user.link = { code: randomUUID(), challenge: body.code_challenge, recovery }
+}
+
+const authError = (status, error_code, msg) => ({ status, json: { code: status, error_code, msg } })
 
 function bearerToken(req) {
   return req.headers.authorization?.replace(/^Bearer /, "")
@@ -86,33 +136,88 @@ function userFromToken(req) {
 
 function handleAuth(req, url, body) {
   const route = `${req.method} ${url.pathname}`
-  if (route === "POST /auth/v1/token" && url.searchParams.get("grant_type") === "password") {
+  const grant = route === "POST /auth/v1/token" ? url.searchParams.get("grant_type") : null
+  if (route === "GET /auth/v1/.well-known/jwks.json") {
+    const key = keys.publicKey.export({ format: "jwk" })
+    return { status: 200, json: { keys: [{ ...key, kid: KEY_ID, alg: "ES256", use: "sig" }] } }
+  }
+  if (grant === "password") {
     const user = users.get(body.email)
     if (!user || user.password !== body.password) {
-      return {
-        status: 400,
-        json: { code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" },
-      }
+      return authError(400, "invalid_credentials", "Invalid login credentials")
     }
     return { status: 200, json: newSession(user) }
   }
-  // Sessions last an hour, so a refresh is only tried after a test ended one.
-  if (route === "POST /auth/v1/token" && url.searchParams.get("grant_type") === "refresh_token") {
-    return {
-      status: 400,
-      json: { code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token" },
-    }
+  if (grant === "refresh_token") {
+    const user = [...users.values()].find((user) => user.refreshTokens.has(body.refresh_token))
+    if (!user) return authError(400, "refresh_token_not_found", "Invalid Refresh Token")
+    user.refreshTokens.delete(body.refresh_token)
+    return { status: 200, json: newSession(user) }
   }
-  if (route === "GET /auth/v1/user") {
-    const user = userFromToken(req)
-    if (!user) return { status: 401, json: { code: 401, error_code: "bad_jwt", msg: "invalid JWT" } }
+  if (grant === "pkce") {
+    const user = [...users.values()].find((user) => user.link?.code === body.auth_code)
+    const challenge = createHash("sha256").update(body.code_verifier).digest("base64url")
+    if (!user || user.link.challenge !== challenge) {
+      return authError(404, "flow_state_not_found", "invalid flow state")
+    }
+    const { recovery } = user.link
+    user.link = null
+    return { status: 200, json: newSession(user, { recovery }) }
+  }
+  if (route === "POST /auth/v1/signup") {
+    if (body.password.length < MIN_PASSWORD_LENGTH) return weakPassword()
+    const user = newUser(body)
+    sendLink(user, body, { recovery: false })
     return { status: 200, json: publicUser(user) }
   }
+  if (route === "POST /auth/v1/recover") {
+    // The answer does not reveal whether the account exists.
+    const user = users.get(body.email)
+    if (user) sendLink(user, body, { recovery: true })
+    return { status: 200, json: {} }
+  }
+  if (route === "GET /auth/v1/user" || route === "PUT /auth/v1/user") {
+    const user = userFromToken(req)
+    if (!user) {
+      return authError(403, "session_not_found", "Session from session_id claim in JWT does not exist")
+    }
+    return req.method === "GET"
+      ? { status: 200, json: publicUser(user) }
+      : changePassword(user, user.tokens.get(bearerToken(req)), body)
+  }
   if (route === "POST /auth/v1/logout") {
-    userFromToken(req)?.tokens.clear()
+    const user = userFromToken(req)
+    if (user) endSessions(user)
     return { status: 204 }
   }
   throw notSupported(`${route}${url.search}`)
+}
+
+const weakPassword = () =>
+  authError(422, "weak_password", `Password should be at least ${MIN_PASSWORD_LENGTH} characters.`)
+
+/** With "Require current password when updating" on. Reset links are exempt. */
+function changePassword(user, session, body) {
+  if (!body.password) throw notSupported("PUT /auth/v1/user without a password")
+  if (body.password.length < MIN_PASSWORD_LENGTH) return weakPassword()
+  if (user.password && !session.recovery) {
+    if (!body.current_password) {
+      return authError(
+        400,
+        "current_password_required",
+        "Current password required when setting new password."
+      )
+    }
+    if (body.current_password !== user.password) {
+      return authError(
+        400,
+        "current_password_mismatch",
+        "Current password required when setting new password."
+      )
+    }
+  }
+  user.password = body.password
+  return { status: 200, json: publicUser(user) }
 }
 
 /** Reads the query options the website uses, and refuses all others. */
@@ -247,20 +352,7 @@ function handleControl(req, url, body) {
   if (route === "GET unsupported") return { status: 200, json: unsupported }
 
   if (route === "POST users") {
-    const user = {
-      id: randomUUID(),
-      email: body.email,
-      password: body.password,
-      createdAt: new Date().toISOString(),
-      tokens: new Set(),
-      Notes: [],
-      Folders: [],
-      rules: [],
-      held: [],
-      requests: [],
-    }
-    users.set(user.email, user)
-    return { status: 201, json: publicUser(user) }
+    return { status: 201, json: publicUser(newUser(body)) }
   }
 
   const user = users.get(url.searchParams.get("email"))
@@ -274,6 +366,8 @@ function handleControl(req, url, body) {
           folders: user.Folders,
           requests: user.requests,
           held: user.held.length,
+          password: user.password,
+          code: user.link?.code ?? null,
         },
       }
     case "POST rows":
@@ -282,7 +376,7 @@ function handleControl(req, url, body) {
       user.Notes = user.Notes.filter((note) => note.id !== body.id)
       return { status: 204 }
     case "POST end-session":
-      user.tokens.clear()
+      endSessions(user)
       return { status: 204 }
     case "POST rules":
       user.rules.push(body)
@@ -304,7 +398,7 @@ async function readBody(req) {
 const server = http.createServer(async (req, res) => {
   const headers = {
     "Access-Control-Allow-Origin": req.headers.origin ?? "*",
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] ?? "*",
     "Access-Control-Expose-Headers": "Content-Range",
   }
