@@ -43,6 +43,8 @@ for (const link of ["Scribe", "Back to Scribe"]) {
     await page.goto("/privacy")
     await page.getByRole("link", { name: link, exact: true }).click()
     await expect(page).toHaveURL("/")
+    // The button only works once the scripts of the new page have run.
+    await page.waitForLoadState("networkidle")
     await page
       .getByRole("banner")
       .getByRole("button", { name: "Get started" })

@@ -4,12 +4,10 @@ import { Eye, EyeOff } from "lucide-react"
 import { useState } from "react"
 import { FormField } from "@/components/form-field"
 
-/** A password with a button to show it, so nobody has to type it twice. */
-export function PasswordField({
-  autoComplete,
-}: {
-  autoComplete: "current-password" | "new-password"
-}) {
+/** A password with a button to show it. */
+export function PasswordField(
+  props: Omit<React.ComponentProps<typeof FormField>, "label" | "type">
+) {
   const [visible, setVisible] = useState(false)
   const Icon = visible ? EyeOff : Eye
   return (
@@ -17,9 +15,9 @@ export function PasswordField({
       label="Password"
       name="password"
       type={visible ? "text" : "password"}
-      autoComplete={autoComplete}
       placeholder="••••••••"
       className="pr-10"
+      {...props}
     >
       <button
         type="button"

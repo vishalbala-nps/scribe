@@ -23,8 +23,12 @@ const forms = [
     title: SIGN_UP,
     opener: "Get started",
     password: "new-password",
-    fields: { Email: "ada@example.test", Password: "correct-horse" },
-    buttons: ["Create account", "Continue with Google"],
+    fields: {
+      Email: "ada@example.test",
+      Password: "correct-horse",
+      "Confirm password": "correct-horse",
+    },
+    buttons: ["Create account"],
   },
 ]
 
@@ -82,14 +86,14 @@ for (const { title, opener, password, fields, buttons } of forms) {
     const sent: string[] = []
     page.on("request", (request) => sent.push(request.url()))
 
-    await expect(form.getByRole("textbox")).toHaveCount(
-      Object.keys(fields).length
-    )
     for (const [label, value] of Object.entries(fields)) {
       const field = form.getByLabel(label, { exact: true })
       await field.fill(value)
       await field.press("Enter")
     }
+    await expect(form.getByRole("textbox")).toHaveCount(
+      Object.keys(fields).length
+    )
     for (const name of buttons) {
       await form.getByRole("button", { name, exact: true }).click()
     }
@@ -149,3 +153,78 @@ for (const { title, opener, password, fields, buttons } of forms) {
     expect(box!.y + box!.height).toBeLessThanOrEqual(640)
   })
 }
+
+test.describe("creating an account", () => {
+  const parts = (page: Page) => {
+    const form = dialog(page, SIGN_UP)
+    return {
+      password: form.getByLabel("Password", { exact: true }),
+      confirm: form.getByRole("textbox", { name: "Confirm password" }),
+      google: form.getByRole("button", { name: "Continue with Google" }),
+      signIn: form.getByRole("button", { name: "Sign in" }),
+    }
+  }
+
+  test("the second password replaces Google and Sign in", async ({ page }) => {
+    await open(page, "Get started")
+    const { password, confirm, google, signIn } = parts(page)
+    await expect(confirm).toBeHidden()
+    await expect(google).toBeVisible()
+    await expect(signIn).toBeVisible()
+
+    // The dialog zooms in when it opens.
+    await dialog(page, SIGN_UP).evaluate((element) =>
+      Promise.all(element.getAnimations().map(({ finished }) => finished))
+    )
+    const before = await password.boundingBox()
+    await password.pressSequentially("correct-horse")
+    await expect(confirm).toBeVisible()
+    await expect(google).toBeHidden()
+    await expect(signIn).toBeHidden()
+    await expect(password).toBeFocused()
+    await expect(password).toHaveValue("correct-horse")
+    expect(await password.boundingBox()).toEqual(before)
+
+    await confirm.fill("correct")
+    await password.fill("")
+    await expect(confirm).toBeHidden()
+    await expect(google).toBeVisible()
+    await expect(signIn).toBeVisible()
+
+    await password.fill("another-horse")
+    await expect(confirm).toHaveValue("")
+  })
+
+  test("the Tab key skips what is hidden", async ({ page }) => {
+    await open(page, "Get started")
+    const { password, confirm } = parts(page)
+    const show = page.getByRole("button", { name: "Show password" })
+    const create = page.getByRole("button", { name: "Create account" })
+    await password.focus()
+    for (const next of [show, create]) {
+      await page.keyboard.press("Tab")
+      await expect(next).toBeFocused()
+    }
+    await password.fill("correct-horse")
+    await expect(confirm).toBeVisible()
+    for (const next of [show, confirm, create]) {
+      await page.keyboard.press("Tab")
+      await expect(next).toBeFocused()
+    }
+    await page.keyboard.press("Tab")
+    await expect(page.getByRole("button", { name: "Close" })).toBeFocused()
+  })
+
+  test("closing the dialog forgets what was typed", async ({ page }) => {
+    await open(page, "Get started")
+    await parts(page).password.fill("correct-horse")
+    await page.keyboard.press("Escape")
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Get started" })
+      .click()
+    await expect(parts(page).password).toHaveValue("")
+    await expect(parts(page).confirm).toBeHidden()
+    await expect(parts(page).google).toBeVisible()
+  })
+})
