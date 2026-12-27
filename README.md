@@ -32,6 +32,7 @@ A simple, fast notes app to capture ideas and stay organized — from any device
   The notes are at `/api/v1/notes`: list (`page`, `limit`, `folderId`, `pinned`, and `q` to search), create, open, change, move to a folder and delete.
   The folders are at `/api/v1/folders`: list with the number of notes, create, rename, move into another folder and delete with everything inside.
   `GET /api/v1/export` gives all notes as a zip of `.md` files.
+  `./start.sh` also starts Swagger UI at `http://localhost:8080/swagger-ui.html`, a page to try all addresses. It is off unless `SCRIBE_SWAGGER_UI` is `true`.
   `openapi.json` describes all addresses. The tests write it, so commit it when it changes.
   Its data is in an H2 file in `server/data/`. To use another database, set `SCRIBE_DB_URL`, `SCRIBE_DB_USER` and `SCRIBE_DB_PASSWORD`, and add its driver to `pom.xml`.
   Its keys are in `server/keys/`, which Git ignores. `./start.sh` passes them on as environment variables. The tests need neither.

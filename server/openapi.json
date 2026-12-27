@@ -799,5 +799,8 @@
   },
   "security" : [ {
     "token" : [ ]
+  } ],
+  "servers" : [ {
+    "url" : "/"
   } ]
 }

@@ -88,6 +88,13 @@ class SecurityTest {
 		}
 	}
 
+	/** Only start.sh switches it on. */
+	@ParameterizedTest
+	@ValueSource(strings = {"/swagger-ui.html", "/swagger-ui/index.html", "/v3/api-docs", "/v3/api-docs/swagger-config"})
+	void swaggerUiIsOffUnlessItIsSwitchedOn(String address) throws Exception {
+		mvc.perform(get(address)).andExpect(status().isNotFound());
+	}
+
 	/** Browsers ask with OPTIONS first, without a token. */
 	@Test
 	void aBrowserMaySendRequestsFromOurWebsite() throws Exception {

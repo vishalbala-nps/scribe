@@ -20,4 +20,7 @@ export SCRIBE_JWT_KEY="$(cat keys/jwt.key)"
 # The website and the page in auth-test.
 export SCRIBE_ALLOWED_ORIGINS="http://localhost:3000,http://localhost:5500"
 
+# Opens http://localhost:8080/swagger-ui.html, a page to try the API by hand.
+export SCRIBE_SWAGGER_UI=true
+
 exec ./mvnw spring-boot:run

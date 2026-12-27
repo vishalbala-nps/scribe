@@ -47,6 +47,8 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers("/actuator/health").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/v1/auth/exchange").permitAll()
+						// Swagger UI. These addresses only exist if it is switched on.
+						.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
 						.anyRequest().authenticated())
 				// Spring reads "Authorization: Bearer ..." and checks it with jwtDecoder.
 				.oauth2ResourceServer(server -> server
