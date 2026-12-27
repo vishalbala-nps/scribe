@@ -1,7 +1,13 @@
 import { FIREBASE_EMULATOR, setting } from "@/lib/settings"
 
 /** What a page needs besides Scribe itself. */
-export type PageNeeds = { firebase?: boolean; google?: boolean; api?: boolean }
+export type PageNeeds = {
+  firebase?: boolean
+  google?: boolean
+  api?: boolean
+  /** Notes can contain images from any website. */
+  images?: boolean
+}
 
 const FIREBASE = FIREBASE_EMULATOR
   ? [FIREBASE_EMULATOR]
@@ -20,7 +26,7 @@ const FIREBASE = FIREBASE_EMULATOR
  */
 export function contentSecurityPolicy(
   nonce?: string,
-  { firebase, google, api }: PageNeeds = {}
+  { firebase, google, api, images }: PageNeeds = {}
 ): string {
   const scripts = nonce
     ? `'nonce-${nonce}' 'strict-dynamic'`
@@ -42,7 +48,7 @@ export function contentSecurityPolicy(
     "default-src 'self'",
     `script-src 'self' ${scripts}${development}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    `img-src 'self' ${images ? "https: data: blob:" : "data:"}`,
     "font-src 'self'",
     `connect-src ${connect.join(" ")}`,
     `frame-src ${frame}`,

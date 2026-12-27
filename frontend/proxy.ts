@@ -7,7 +7,7 @@ import { contentSecurityPolicy, type PageNeeds } from "@/lib/csp"
  */
 const WITH_NONCE = new Map<string, PageNeeds>([
   ["/", { firebase: true, google: true }],
-  ["/dashboard", { firebase: true, api: true }],
+  ["/dashboard", { firebase: true, api: true, images: true }],
   ["/auth/action", { firebase: true, api: true }],
 ])
 

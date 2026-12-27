@@ -1,6 +1,7 @@
 import type { APIResponse, Page } from "@playwright/test"
 import { expect, test } from "./fixtures"
-import { createPerson, FakeApi, signIn } from "./people"
+import { FakeApi } from "./fake-api"
+import { createPerson, signIn } from "./people"
 
 const policy = (response: APIResponse) =>
   response.headers()["content-security-policy"] ?? ""
@@ -39,6 +40,9 @@ for (const [path, { connect, frame }] of Object.entries(pages)) {
     expect(policy(response)).toContain("frame-ancestors 'none'")
     expect(policy(response)).toContain(`connect-src ${connect};`)
     expect(policy(response)).toContain(`frame-src ${frame};`)
+    // Notes can contain images from any website.
+    const images = path === "/dashboard" ? "https: data: blob:" : "data:"
+    expect(policy(response)).toContain(`img-src 'self' ${images};`)
     expect(policy(response)).not.toContain("unsafe-eval")
   })
 }

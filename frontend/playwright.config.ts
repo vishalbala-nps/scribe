@@ -10,6 +10,8 @@ export default defineConfig({
   // No retries: a test that only sometimes passes should be fixed, not hidden.
   retries: 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // The Firebase emulator takes seconds for the first sign-ins after its start.
+  expect: { timeout: 10_000 },
   use: { baseURL: APP_URL, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [

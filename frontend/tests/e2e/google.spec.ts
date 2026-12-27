@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test"
 import { expect, test } from "./fixtures"
+import { FakeApi } from "./fake-api"
 import {
   createPerson,
   dialog,
-  FakeApi,
+  logOut,
   newEmail,
   openDialog,
   problem,
@@ -43,7 +44,7 @@ for (const [opener, title] of [
       })
       await chooseAccount(page, () => google.click(), email)
       await expect(page.getByText(email)).toBeVisible()
-      await page.getByRole("button", { name: "Log out" }).click()
+      await logOut(page, email)
       await expect(page).toHaveURL("/")
     }
   })

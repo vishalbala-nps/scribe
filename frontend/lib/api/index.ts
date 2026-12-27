@@ -11,7 +11,11 @@ import type { components, paths } from "./schema"
 
 export { ApiError } from "./errors"
 
-const api = createClient<paths>({
+/** How long a request may take. Without an answer, it counts as failed. */
+const TIMEOUT = 30_000
+
+/** Only for functions like the ones below, and for those in lib/data. */
+export const api = createClient<paths>({
   baseUrl: setting("NEXT_PUBLIC_API_URL"),
   fetch: sendAsPerson,
   // The browser would otherwise keep a copy of somebody's notes.
@@ -30,7 +34,8 @@ async function sendAsPerson(request: Request): Promise<Response> {
 
 function sendWith(request: Request, token: string): Promise<Response> {
   request.headers.set("Authorization", `Bearer ${token}`)
-  return fetch(request)
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT)])
+  return fetch(request, { signal })
 }
 
 type Answer<T> = {
@@ -39,7 +44,10 @@ type Answer<T> = {
   response: Response
 }
 
-async function send<T>(request: Promise<Answer<T>>): Promise<T | undefined> {
+/** Waits for the answer, and turns everything that can go wrong into an ApiError. */
+export async function send<T>(
+  request: Promise<Answer<T>>
+): Promise<T | undefined> {
   let answer: Answer<T>
   try {
     answer = await request

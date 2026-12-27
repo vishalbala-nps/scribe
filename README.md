@@ -28,7 +28,8 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 ## Repository
 
 * `web/` — the website. Run all `npm` commands here.
-* `frontend/` — the new website, which uses the API in `server/` and will replace `web/`. So far it has the public pages and the sign-in with Firebase: create an account, confirm the email, sign in with a password or Google, reset the password and log out. The notes come next. It has the same `npm` commands as `web/`.
+* `frontend/` — the new website, which uses the API in `server/` and will replace `web/`. So far it has the public pages, the sign-in with Firebase and the dashboard with notes: write, star and delete them, save while typing, and offer text again that was not saved. Folders, search, import and export come next. It has the same `npm` commands as `web/`.
+  A new note has the shortcut ⌘⌥N on a Mac and Ctrl+Alt+N elsewhere.
   Its settings are in `frontend/.env`, which Git ignores. Copy `.env.example` and fill in the address of the API and the values from Firebase → Project settings → General → Your apps. In Firebase → Authentication, turn on Email/Password and Google.
   The browser tests (`npm run test:e2e`) use Firebase's emulator and a fake API on your own computer, with their own settings.
   `npm run api:types` writes the types of the API again when `server/openapi.json` changes.

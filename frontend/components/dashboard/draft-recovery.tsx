@@ -1,0 +1,81 @@
+import { useEffect, useEffectEvent, useState } from "react"
+import { toast } from "sonner"
+import { RecoveryDialog } from "@/components/dashboard/recovery-dialog"
+import type { Autosave } from "@/lib/autosave/autosave"
+import { planRecovery, type RecoveryItem } from "@/lib/autosave/recovery"
+import type { Note } from "@/lib/data/notes"
+
+/** Offers text that a closed or reloaded page left unsaved, one at a time. */
+export function DraftRecovery({
+  autosave,
+  load,
+  onRestore,
+  onSaveAsNew,
+}: {
+  autosave: Autosave
+  /** Gives the full note, or null if it no longer exists. */
+  load: (id: string) => Promise<Note | null>
+  onRestore: (item: RecoveryItem) => void
+  /** Gives false if the note could not be created. */
+  onSaveAsNew: (item: RecoveryItem) => Promise<boolean>
+}) {
+  const [offer, setOffer] = useState<RecoveryItem[]>([])
+  const [index, setIndex] = useState(0)
+  const loadNote = useEffectEvent(load)
+
+  useEffect(() => {
+    const claim = autosave.drafts.claimLeftovers()
+    let unmounted = false
+    void claim.then(async ({ drafts }) => {
+      const notes = new Map<string, Note | null>()
+      const ids = new Set(drafts.map((draft) => draft.noteId))
+      await Promise.all(
+        [...ids].map((id) =>
+          loadNote(id).then(
+            (note) => notes.set(id, note),
+            () => {}
+          )
+        )
+      )
+      if (unmounted) return
+      if (notes.size < ids.size) {
+        toast.error(
+          "Some unsaved text could not be checked. It is kept in this browser and offered the next time you open Scribe."
+        )
+      }
+      const isEdited = (id: string) => autosave.statusOf(id) !== "idle"
+      const plan = planRecovery(drafts, notes, isEdited)
+      plan.alreadySaved.forEach((key) => autosave.drafts.removeKey(key))
+      setOffer(plan.offer)
+    })
+    return () => {
+      unmounted = true
+      void claim.then(({ release }) => release())
+    }
+  }, [autosave])
+
+  const item = offer[index]
+  if (!item) return null
+
+  function done() {
+    autosave.drafts.removeKey(item.key)
+    setIndex((i) => i + 1)
+  }
+
+  return (
+    <RecoveryDialog
+      key={item.key}
+      kind={item.kind}
+      text={item.text}
+      position={
+        offer.length > 1 ? `${index + 1} of ${offer.length}` : undefined
+      }
+      onKeep={async () => {
+        if (item.kind === "restore") onRestore(item)
+        else if (!(await onSaveAsNew(item))) return
+        done()
+      }}
+      onDiscard={done}
+    />
+  )
+}

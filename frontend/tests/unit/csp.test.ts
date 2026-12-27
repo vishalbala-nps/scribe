@@ -30,6 +30,11 @@ describe("contentSecurityPolicy", () => {
       "frame-src": ["'none'"],
     })
   })
+  it("shows images from other websites only where notes are shown", () => {
+    expect(rules("abc")["img-src"]).toEqual(["'self'", "data:"])
+    const images = rules("abc", { images: true })["img-src"]
+    expect(images).toEqual(["'self'", "https:", "data:", "blob:"])
+  })
   it("cannot be framed, and allows no plugins or changed base address", () => {
     expect(rules()).toMatchObject({
       "default-src": ["'self'"],

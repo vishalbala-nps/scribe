@@ -1,11 +1,13 @@
-import { expect, test as base } from "./fixtures"
+import { test } from "./fake-api"
+import { expect } from "./fixtures"
 import {
   changePerson,
   createPerson,
+  dashboard,
   deletePerson,
   dialog,
-  FakeApi,
   linksFor,
+  logOut,
   NEW_PASSWORD,
   newEmail,
   openDialog,
@@ -14,17 +16,6 @@ import {
   signIn,
   signUp,
 } from "./people"
-
-const test = base.extend<{ api: FakeApi }>({
-  api: [
-    async ({ context }, runTest) => {
-      const api = new FakeApi()
-      await api.on(context)
-      await runTest(api)
-    },
-    { auto: true },
-  ],
-})
 
 const WRONG = "The email or password is wrong."
 
@@ -223,7 +214,7 @@ test.describe("confirming the email", () => {
 
     await confirm.click()
     await page.getByRole("link", { name: "Continue to Scribe" }).click()
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
   })
 
   test("the waiting tab notices it when the person comes back", async ({
@@ -242,7 +233,7 @@ test.describe("confirming the email", () => {
     await page.evaluate(() =>
       document.dispatchEvent(new Event("visibilitychange"))
     )
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
   })
 
   test("works in another browser, and the button then lets the person in", async ({
@@ -266,7 +257,7 @@ test.describe("confirming the email", () => {
     await phone.close()
 
     await page.getByRole("button", { name: "I have confirmed it" }).click()
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
   })
 
   test("a link that is opened twice still says that it worked", async ({
@@ -293,7 +284,7 @@ test.describe("confirming the email", () => {
     await expect(page.getByText("Check your email")).toBeVisible()
     await changePerson(id, { emailVerified: true })
     await page.reload()
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
     expect(api.requests).toEqual(["GET /me", "GET /me"])
     expect(api.tokens[0]).not.toBe(api.tokens[1])
   })
@@ -334,7 +325,7 @@ test.describe("resetting the password", () => {
     await api.on(phone)
     const old = await phone.newPage()
     await signIn(old, email)
-    await expect(old.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(old)).toBeVisible()
     // The times of a sign-in are whole seconds.
     await page.waitForTimeout(1100)
 
@@ -363,7 +354,7 @@ test.describe("resetting the password", () => {
     await signIn(page, email, PASSWORD)
     await expect(problem(page)).toHaveText(WRONG)
     await signIn(page, email, NEW_PASSWORD)
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
 
     await page.goto(link)
     await expect(problem(page)).toContainText("already used")
@@ -434,7 +425,7 @@ test.describe("staying signed in", () => {
   }) => {
     const { email } = await createPerson()
     await signIn(page, email)
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
     api.broken = 500
     await page.reload()
     await expect(problem(page)).toContainText("still signed in")
@@ -444,7 +435,7 @@ test.describe("staying signed in", () => {
     const renewed = page.waitForRequest("**/securetoken.googleapis.com/**")
     await page.getByRole("button", { name: "Try again" }).click()
     await renewed
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
   })
 })
 
@@ -459,18 +450,18 @@ test.describe("when something cannot be reached", () => {
 
       api.broken = null
       await page.getByRole("button", { name: "Try again" }).click()
-      await expect(page.getByText("You are signed in")).toBeVisible()
+      await expect(dashboard(page)).toBeVisible()
     })
   }
 
   test("Firebase: nobody is signed out", async ({ page, context }) => {
     const { email } = await createPerson()
     await signIn(page, email)
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
     await context.route("http://localhost:9198/**", (route) => route.abort())
     await page.reload()
     // The token is still good, and the API can be reached.
-    await expect(page.getByText("You are signed in")).toBeVisible()
+    await expect(dashboard(page)).toBeVisible()
   })
 })
 
@@ -484,9 +475,9 @@ test.describe("signing out", () => {
     await expect(page.getByText(email)).toBeVisible()
     const other = await context.newPage()
     await other.goto("/dashboard")
-    await expect(other.getByText(email)).toBeVisible()
+    await expect(other.getByText("open in another tab")).toBeVisible()
 
-    await page.getByRole("button", { name: "Log out" }).click()
+    await logOut(page, email)
     await expect(page).toHaveURL("/")
     await expect(other).toHaveURL("/")
 

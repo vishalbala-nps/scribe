@@ -1,10 +1,10 @@
 "use client"
 
-import { Loader2 } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { CheckEmail } from "@/components/check-email"
+import { Dashboard } from "@/components/dashboard/dashboard"
+import { Loading } from "@/components/loading"
 import { MessagePage } from "@/components/message-page"
-import { TitleBar } from "@/components/titlebar"
 import { Button } from "@/components/ui/button"
 import { ApiError, checkAccess } from "@/lib/api"
 import { onPersonChange, signOut, type Person } from "@/lib/auth"
@@ -30,31 +30,20 @@ async function stateOf(person: Person): Promise<State> {
 /** Runs completely in the browser: only there is it known who is signed in. */
 export default function DashboardPage() {
   const [person, setPerson] = useState<Person | null>(null)
-  const [state, setState] = useState<State>("loading")
-  // Goes up to ask the API again.
-  const [attempt, setAttempt] = useState(0)
+  const hasUnsaved = useRef<(() => boolean) | null>(null)
+  const onAutosave = useCallback((ask: (() => boolean) | null) => {
+    hasUnsaved.current = ask
+  }, [])
 
   useEffect(
     () =>
       onPersonChange((person) => {
-        setState("loading")
-        setPerson(person)
-        if (!person) void goTo("/")
+        if (person) setPerson(person)
+        // Unsaved text stays on screen, next to a button to sign in again.
+        else if (!hasUnsaved.current?.()) void goTo("/")
       }),
     []
   )
-
-  useEffect(() => {
-    if (!person) return
-    let current = true
-    void stateOf(person).then((state) => {
-      // An answer that comes too late can belong to somebody else.
-      if (current) setState(state)
-    })
-    return () => {
-      current = false
-    }
-  }, [person, attempt])
 
   // The browser can bring back a page that was left, as it looked then.
   useEffect(() => {
@@ -65,67 +54,67 @@ export default function DashboardPage() {
     return () => window.removeEventListener("pageshow", reload)
   }, [])
 
-  const confirmed = useCallback(
-    () => setPerson((person) => person && { ...person, emailConfirmed: true }),
-    []
-  )
-
-  if (!person || state === "loading") {
-    return (
-      <main className="flex min-h-svh items-center justify-center">
-        <Loader2
-          role="status"
-          aria-label="Loading"
-          className="size-6 animate-spin text-muted-foreground"
-        />
-      </main>
-    )
-  }
-  if (state === "unconfirmed") {
-    return <CheckEmail email={person.email} onConfirmed={confirmed} />
-  }
-  if (state === "failed") {
-    return (
-      <MessagePage title="Scribe can't be reached" home="/dashboard">
-        <p role="alert" className="text-center text-sm text-muted-foreground">
-          You are still signed in. Check your internet connection and try again
-          in a moment.
-        </p>
-        <div className="flex justify-center gap-2">
-          <Button
-            onClick={() => {
-              setState("loading")
-              setAttempt(attempt + 1)
-            }}
-          >
-            Try again
-          </Button>
-          <LogOutButton />
-        </div>
-      </MessagePage>
-    )
-  }
+  if (!person) return <Loading page />
   return (
-    <div className="flex min-h-svh flex-col">
-      <TitleBar home="/dashboard">
-        <LogOutButton />
-      </TitleBar>
-      <main className="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          You are signed in
-        </h1>
-        <p className="text-sm break-all text-muted-foreground">
-          {person.email}
-        </p>
-      </main>
-    </div>
+    <SignedIn
+      key={person.id}
+      person={person}
+      onAutosave={onAutosave}
+      onConfirmed={() => setPerson({ ...person, emailConfirmed: true })}
+    />
   )
 }
 
-function LogOutButton() {
+function SignedIn({
+  person,
+  onAutosave,
+  onConfirmed,
+}: {
+  person: Person
+  onAutosave: (hasUnsaved: (() => boolean) | null) => void
+  onConfirmed: () => void
+}) {
+  const [state, setState] = useState<State>("loading")
+  // Goes up to ask the API again.
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let current = true
+    void stateOf(person).then((next) => {
+      // Once somebody works with their notes, only signing out ends that.
+      if (current) setState((before) => (before === "ready" ? before : next))
+    })
+    return () => {
+      current = false
+    }
+  }, [person, attempt])
+
+  if (state === "loading") return <Loading page />
+  if (state === "ready") {
+    return <Dashboard person={person} onAutosave={onAutosave} />
+  }
+  if (state === "unconfirmed") {
+    return <CheckEmail email={person.email} onConfirmed={onConfirmed} />
+  }
   return (
-    <Button variant="ghost" onClick={() => void signOut()}>
-      Log out
-    </Button>
+    <MessagePage title="Scribe can't be reached" home="/dashboard">
+      <p role="alert" className="text-center text-sm text-muted-foreground">
+        You are still signed in. Check your internet connection and try again in
+        a moment.
+      </p>
+      <div className="flex justify-center gap-2">
+        <Button
+          onClick={() => {
+            setState("loading")
+            setAttempt(attempt + 1)
+          }}
+        >
+          Try again
+        </Button>
+        <Button variant="ghost" onClick={() => void signOut()}>
+          Log out
+        </Button>
+      </div>
+    </MessagePage>
   )
 }
