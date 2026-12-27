@@ -14,6 +14,7 @@ import app.scribe.ApiTest;
 import app.scribe.account.User;
 import app.scribe.folders.Folder;
 import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -121,7 +122,7 @@ class NotesTest extends ApiTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"x", "é", "\n"})
 	void aTextHasAtMostAMillionBytes(String letter) throws Exception {
-		int bytes = letter.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+		int bytes = letter.getBytes(StandardCharsets.UTF_8).length;
 		String longest = letter.repeat(1_000_000 / bytes);
 		UUID id = create(json(new Text(null, longest)));
 
@@ -242,7 +243,7 @@ class NotesTest extends ApiTest {
 
 	private String list(String parameters) throws Exception {
 		return ask(anna, GET, NOTES + parameters, null).andExpect(status().isOk())
-				.andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+				.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 	}
 
 	private static List<String> titles(String answer) {
@@ -322,6 +323,85 @@ class NotesTest extends ApiTest {
 		assertThat(titles(list("?pinned=true&folderId=" + work.getId()))).containsExactly("Work star");
 	}
 
+	private List<String> search(String text) throws Exception {
+		return titles(list("?q=" + text));
+	}
+
+	private Note newNote(String title, String content) {
+		return save(new Note(anna.getId(), null, title, content, NOW));
+	}
+
+	@Test
+	void aSearchLooksInTitlesAndTextsAndIgnoresCase() throws Exception {
+		newNote("Buy Milk", "today");
+		newNote("Shopping", "eggs,\nMILK and bread");
+		newNote("Travel", "GRÖSSE 🏕");
+		newNote(null, null);
+
+		assertThat(search("milk")).containsExactlyInAnyOrder("Buy Milk", "Shopping");
+		assertThat(search("  mILk ")).containsExactlyInAnyOrder("Buy Milk", "Shopping");
+		assertThat(search("milk and")).containsExactly("Shopping");
+		assertThat(search("and milk")).isEmpty();
+		assertThat(search("größe")).isEmpty();
+		assertThat(search("grösse 🏕")).containsExactly("Travel");
+	}
+
+	/** In a query, some of these characters stand for "anything". */
+	@ParameterizedTest
+	@ValueSource(strings = {"100%", "a_b", "wow!", "c:\\d", "it's", "!%"})
+	void aSearchTakesEveryCharacterLiterally(String text) throws Exception {
+		newNote("In the title: " + text, "");
+		newNote("In the text", "x" + text + "x");
+		newNote("1000 axb wow c:d its", "100 a-b c:/d ! %");
+
+		assertThat(search(text)).containsExactlyInAnyOrder("In the title: " + text, "In the text");
+	}
+
+	@Test
+	void aSearchFindsWordsAtTheEndOfTheLongestText() throws Exception {
+		newNote("Long", "x".repeat(999_990) + " needle");
+
+		assertThat(search("needle")).containsExactly("Long");
+	}
+
+	@Test
+	void aSearchWorksTogetherWithTheOtherFilters() throws Exception {
+		Folder work = newFolder(anna, "Work");
+		newNote(anna, null, "Milk 1", NOW);
+		newNote(anna, work.getId(), "Milk 2", NOW.plusSeconds(1));
+		newNote(anna, work.getId(), "Eggs", NOW.plusSeconds(2));
+		Note star = newNote(anna, work.getId(), "Milk 3", NOW.plusSeconds(3));
+		ask(anna, PATCH, NOTES + "/" + star.getId(), "{\"pinned\":true}").andExpect(status().isOk());
+
+		assertThat(titles(list("?q=milk"))).containsExactly("Milk 3", "Milk 2", "Milk 1");
+		assertThat(titles(list("?q=milk&folderId=" + work.getId()))).containsExactly("Milk 3", "Milk 2");
+		assertThat(titles(list("?q=milk&pinned=false"))).containsExactly("Milk 2", "Milk 1");
+		String first = list("?q=milk&limit=2");
+		assertThat(titles(first)).containsExactly("Milk 3", "Milk 2");
+		assertThat(JsonPath.<Boolean>read(first, "$.hasMore")).isTrue();
+		String second = list("?q=milk&limit=2&page=1");
+		assertThat(titles(second)).containsExactly("Milk 1");
+		assertThat(JsonPath.<Boolean>read(second, "$.hasMore")).isFalse();
+	}
+
+	@Test
+	void anEmptySearchGivesTheNormalList() throws Exception {
+		newNote("One", "");
+		newNote("Two", "");
+
+		assertThat(search("")).hasSize(2);
+		assertThat(search("   ")).hasSize(2);
+	}
+
+	@Test
+	void aSearchHasAtMost200Characters() throws Exception {
+		newNote("Long", "x".repeat(200));
+
+		assertThat(search("x".repeat(200))).containsExactly("Long");
+		ask(anna, GET, NOTES + "?q=" + "x".repeat(201), null)
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"));
+	}
+
 	@Test
 	void aPreviewIsTheFirst200Characters() throws Exception {
 		save(new Note(anna.getId(), null, "Long", "x".repeat(300), NOW));
@@ -352,6 +432,8 @@ class NotesTest extends ApiTest {
 		ask(anna, PATCH, NOTES + "/" + id, "{\"content\":\"secret broken");
 		ask(anna, PATCH, NOTES + "/" + id, json(new Text("secret".repeat(100), null)));
 		list("");
+		list("?q=secret");
+		ask(anna, GET, NOTES + "?q=" + "secret".repeat(50), null).andExpect(status().isBadRequest());
 
 		assertThat(output).doesNotContain("secret");
 	}

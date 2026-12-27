@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import app.scribe.account.User;
+import app.scribe.export.ExportTest;
 import app.scribe.folders.Folder;
 import app.scribe.folders.FolderRepository;
 import app.scribe.notes.Note;
@@ -121,9 +122,31 @@ class OtherUsersTest extends ApiTest {
 		ask(ben, HttpMethod.GET, "/api/v1/notes?folderId=" + annasFolder.getId(), null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items.length()").value(0));
+		// Both notes contain "text of".
+		ask(ben, HttpMethod.GET, "/api/v1/notes?q=text of", null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].title").value("Mine"));
+		ask(ben, HttpMethod.GET, "/api/v1/notes?q=private&folderId=" + annasFolder.getId(), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(0));
 		ask(ben, HttpMethod.GET, "/api/v1/folders?userId=" + anna.getId(), null)
 				.andExpect(status().isOk())
 				.andExpect(content().json("{\"folders\":[],\"noteCount\":1}"));
+	}
+
+	@Test
+	void anExportNeverContainsWhatBelongsToSomebodyElse() throws Exception {
+		User anna = newUser();
+		User ben = newUser();
+		newNote(anna, newFolder(anna, "Private").getId(), "Private", NOW);
+		newNote(anna, null, "Loose", NOW);
+		newNote(ben, newFolder(ben, "Work").getId(), "Mine", NOW);
+
+		byte[] zip = ask(ben, HttpMethod.GET, "/api/v1/export?userId=" + anna.getId(), null)
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+
+		assertThat(ExportTest.unzip(zip)).isEqualTo(Map.of("Work/Mine.md", "Text of Mine"));
 	}
 
 	/** A query without the user would reach everybody's data. "save" gets the owner in the note. */

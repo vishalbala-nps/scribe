@@ -35,7 +35,7 @@ class NoteController {
 	record NoteChange(String title, String content, Boolean pinned) {
 	}
 
-	record Move(UUID folderId) {
+	record MoveNote(UUID folderId) {
 	}
 
 	@GetMapping
@@ -43,8 +43,9 @@ class NoteController {
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "50") int limit,
 			@RequestParam(required = false) UUID folderId,
-			@RequestParam(required = false) Boolean pinned) {
-		return notes.list(userId, folderId, pinned, page, limit);
+			@RequestParam(required = false) Boolean pinned,
+			@RequestParam(required = false) String q) {
+		return notes.list(userId, folderId, pinned, q, page, limit);
 	}
 
 	@PostMapping
@@ -65,7 +66,7 @@ class NoteController {
 
 	/** Its own address, because in a change "no folder" and "not mentioned" look the same. */
 	@PutMapping("/{id}/folder")
-	NoteSummary move(@AuthenticationPrincipal String userId, @PathVariable UUID id, @RequestBody Move move) {
+	NoteSummary move(@AuthenticationPrincipal String userId, @PathVariable UUID id, @RequestBody MoveNote move) {
 		return notes.move(userId, id, move.folderId());
 	}
 

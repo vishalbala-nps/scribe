@@ -43,6 +43,13 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 		return answer(HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", new HttpHeaders());
 	}
 
+	/** Logs it and passes it on. If nobody answers an error, the server cuts the connection. */
+	@ExceptionHandler(CutOffException.class)
+	void cutOff(CutOffException error) {
+		log.error("A request failed after its answer had started", error);
+		throw error;
+	}
+
 	/** Errors that Spring itself recognises, such as an unknown address. */
 	@Override
 	protected ResponseEntity<Object> handleExceptionInternal(Exception error, Object body, HttpHeaders headers,
@@ -66,7 +73,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 	}
 
 	/** Keeps the types and places of an error, which are enough to find it. */
-	private static Exception withoutMessages(Throwable error) {
+	static Exception withoutMessages(Throwable error) {
 		Throwable cause = error.getCause();
 		Exception copy = new Exception(error.getClass().getName(), cause == null ? null : withoutMessages(cause));
 		copy.setStackTrace(error.getStackTrace());

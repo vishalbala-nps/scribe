@@ -22,6 +22,8 @@ public interface NoteRepository extends Repository<Note, UUID> {
 
 	/**
 	 * Reads only the start of each text. A filter that is null is ignored.
+	 * "pattern" is a search text between two "%", which stand for any text. A "!" in it
+	 * means that the next character is meant literally.
 	 * The "cast" is needed because some databases, like H2, keep long texts in a type of
 	 * their own, and Hibernate only cuts normal text.
 	 */
@@ -32,9 +34,21 @@ public interface NoteRepository extends Repository<Note, UUID> {
 			where n.ownerId = :userId
 				and (:folderId is null or n.folderId = :folderId)
 				and (:pinned is null or n.pinned = :pinned)
+				and (:pattern is null
+					or lower(n.title) like lower(:pattern) escape '!'
+					or lower(cast(n.content as String)) like lower(:pattern) escape '!')
 			order by n.updatedAt desc, n.id desc
 			""")
-	Slice<NoteSummary> page(String userId, UUID folderId, Boolean pinned, Pageable page);
+	Slice<NoteSummary> page(String userId, UUID folderId, Boolean pinned, String pattern, Pageable page);
+
+	/** All notes without their texts, the oldest first. */
+	@Query("""
+			select new app.scribe.notes.NoteTitle(n.id, n.title, n.folderId)
+			from Note n
+			where n.ownerId = :userId
+			order by n.createdAt, n.id
+			""")
+	List<NoteTitle> titles(String userId);
 
 	/** Folders without notes are missing here. */
 	@Query("""

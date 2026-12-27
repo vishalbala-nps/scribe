@@ -98,13 +98,17 @@ public abstract class ApiTest {
 		}
 	}
 
-	/** Sends a request as this person. Without a body if it is null. */
-	protected ResultActions ask(User person, HttpMethod method, String address, String body) throws Exception {
+	protected String tokenOf(User person) {
 		var claims = JwtClaimsSet.builder().subject(person.getId()).issuer("scribe")
 				.issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(600)).build();
-		String token = tokens.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+		return tokens.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
 				.getTokenValue();
-		var request = MockMvcRequestBuilders.request(method, address).header("Authorization", "Bearer " + token);
+	}
+
+	/** Sends a request as this person. Without a body if it is null. */
+	protected ResultActions ask(User person, HttpMethod method, String address, String body) throws Exception {
+		var request = MockMvcRequestBuilders.request(method, address)
+				.header("Authorization", "Bearer " + tokenOf(person));
 		if (body != null) {
 			request.contentType(MediaType.APPLICATION_JSON).content(body);
 		}

@@ -34,7 +34,7 @@ class FolderController {
 	record NewName(String name) {
 	}
 
-	record Move(UUID parentId) {
+	record MoveFolder(UUID parentId) {
 	}
 
 	@GetMapping
@@ -54,7 +54,7 @@ class FolderController {
 	}
 
 	@PutMapping("/{id}/parent")
-	FolderSummary move(@AuthenticationPrincipal String userId, @PathVariable UUID id, @RequestBody Move move) {
+	FolderSummary move(@AuthenticationPrincipal String userId, @PathVariable UUID id, @RequestBody MoveFolder move) {
 		return folders.move(userId, id, move.parentId());
 	}
 

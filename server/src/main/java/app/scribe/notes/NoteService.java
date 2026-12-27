@@ -24,6 +24,7 @@ class NoteService {
 	private static final int MAX_TITLE_LENGTH = 500;
 	private static final int MAX_CONTENT_BYTES = 1_000_000;
 	private static final int MAX_LIMIT = 100;
+	private static final int MAX_SEARCH_LENGTH = 200;
 	/** Far more than anybody has. Keeps the position of a note within a number. */
 	private static final int MAX_PAGE = 1_000_000;
 
@@ -43,12 +44,23 @@ class NoteService {
 	record NotePage(List<NoteSummary> items, boolean hasMore) {
 	}
 
-	NotePage list(String userId, UUID folderId, Boolean pinned, int page, int limit) {
-		if (page < 0 || page > MAX_PAGE || limit < 1 || limit > MAX_LIMIT) {
+	/** Leaves out every filter that is null. An empty "search" gives all notes. */
+	NotePage list(String userId, UUID folderId, Boolean pinned, String search, int page, int limit) {
+		String text = search == null ? "" : search.strip();
+		if (page < 0 || page > MAX_PAGE || limit < 1 || limit > MAX_LIMIT || text.length() > MAX_SEARCH_LENGTH) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "bad_request");
 		}
-		Slice<NoteSummary> found = notes.page(userId, folderId, pinned, PageRequest.of(page, limit));
+		Slice<NoteSummary> found = notes.page(userId, folderId, pinned, text.isEmpty() ? null : pattern(text),
+				PageRequest.of(page, limit));
 		return new NotePage(found.getContent(), found.hasNext());
+	}
+
+	/**
+	 * In a query, "%" stands for any text and "_" for any character. The "!" in front
+	 * of them says that the character itself is meant, see NoteRepository.
+	 */
+	private static String pattern(String text) {
+		return "%" + text.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
 	}
 
 	FullNote open(String userId, UUID id) {

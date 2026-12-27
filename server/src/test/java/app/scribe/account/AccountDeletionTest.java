@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import app.scribe.ApiTest;
+import app.scribe.export.ExportTest;
 import app.scribe.folders.Folder;
 import app.scribe.notes.Note;
 import com.google.firebase.ErrorCode;
@@ -152,6 +153,14 @@ class AccountDeletionTest {
 		me(carl).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("unauthorized"));
 		exchange("firebase-delete-carl").andExpect(status().isUnauthorized());
 		assertThat(users.existsById("delete-carl")).isFalse();
+		// Our token stays valid for up to 30 days, but there is nothing left to see.
+		for (String list : new String[] {"/notes", "/notes?q=in", "/folders"}) {
+			mvc.perform(get("/api/v1" + list).header("Authorization", "Bearer " + carl.token()))
+					.andExpect(status().isOk()).andExpect(jsonPath("$..id").isEmpty());
+		}
+		byte[] zip = mvc.perform(get("/api/v1/export").header("Authorization", "Bearer " + carl.token()))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+		assertThat(ExportTest.unzip(zip)).isEmpty();
 
 		// Asking again when everything is gone is not an error.
 		deleteAccount(carl).andExpect(status().isNoContent());
