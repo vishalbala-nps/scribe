@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { contentSecurityPolicy } from "@/lib/csp"
+import { contentSecurityPolicy, type PageNeeds } from "@/lib/csp"
 
-function rules(nonce?: string) {
-  const parts = contentSecurityPolicy(nonce).split("; ")
+function rules(nonce?: string, needs?: PageNeeds) {
+  const parts = contentSecurityPolicy(nonce, needs).split("; ")
   return Object.fromEntries(
     parts.map((part) => [part.split(" ")[0], part.split(" ").slice(1)])
   )
@@ -13,6 +13,22 @@ afterEach(() => vi.unstubAllEnvs())
 describe("contentSecurityPolicy", () => {
   it("only talks to this site", () => {
     expect(rules()["connect-src"]).toEqual(["'self'"])
+  })
+  it("adds exactly what a page needs", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "https://api.test/some/path")
+    vi.stubEnv("NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN", "scribe.firebaseapp.com")
+    const firebase = [
+      "https://identitytoolkit.googleapis.com",
+      "https://securetoken.googleapis.com",
+    ]
+    expect(rules("abc", { firebase: true, google: true })).toMatchObject({
+      "connect-src": ["'self'", ...firebase],
+      "frame-src": ["https://scribe.firebaseapp.com"],
+    })
+    expect(rules("abc", { firebase: true, api: true })).toMatchObject({
+      "connect-src": ["'self'", ...firebase, "https://api.test"],
+      "frame-src": ["'none'"],
+    })
   })
   it("cannot be framed, and allows no plugins or changed base address", () => {
     expect(rules()).toMatchObject({

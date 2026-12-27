@@ -28,8 +28,11 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 ## Repository
 
 * `web/` — the website. Run all `npm` commands here.
-* `frontend/` — the new website, which will use the API in `server/` and replace `web/`. So far it has the public pages, and the sign-in and sign-up forms without a function. It has the same `npm` commands as `web/` and needs no environment variables yet.
-* `server/` — the new API, in Java 17 with Spring Boot. It stores the notes, and the website does not use it yet. Each request needs the Firebase token of a person with a confirmed email (`Authorization: Bearer ...`), and the first one creates the user. `GET /api/v1/me` shows the ID of the user. `POST /api/v1/account/sign-out-everywhere` signs the person out on all devices: the API remembers the time and refuses all older sign-ins. `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
+* `frontend/` — the new website, which uses the API in `server/` and will replace `web/`. So far it has the public pages and the sign-in with Firebase: create an account, confirm the email, sign in with a password or Google, reset the password and log out. The notes come next. It has the same `npm` commands as `web/`.
+  Its settings are in `frontend/.env`, which Git ignores. Copy `.env.example` and fill in the address of the API and the values from Firebase → Project settings → General → Your apps. In Firebase → Authentication, turn on Email/Password and Google.
+  The browser tests (`npm run test:e2e`) use Firebase's emulator and a fake API on your own computer, with their own settings.
+  `npm run api:types` writes the types of the API again when `server/openapi.json` changes.
+* `server/` — the new API, in Java 17 with Spring Boot. It stores the notes. Only the new website uses it. Each request needs the Firebase token of a person with a confirmed email (`Authorization: Bearer ...`), and the first one creates the user. `GET /api/v1/me` shows the ID of the user. `POST /api/v1/account/sign-out-everywhere` signs the person out on all devices: the API remembers the time and refuses all older sign-ins. `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
   The notes are at `/api/v1/notes`: list (`page`, `limit`, `folderId`, `pinned`, and `q` to search), create, open, change, move to a folder and delete.
   The folders are at `/api/v1/folders`: list with the number of notes, create, rename, move into another folder and delete with everything inside.
   `GET /api/v1/export` gives all notes as a zip of `.md` files.

@@ -17,7 +17,7 @@ export default function PrivacyPage() {
               Privacy Policy
             </h1>
             <p className="text-sm text-muted-foreground">
-              Last updated: December 26, 2026
+              Last updated: December 27, 2026
             </p>
           </div>
 
@@ -45,11 +45,13 @@ export default function PrivacyPage() {
           <section className="space-y-3">
             <h2 className="text-base font-semibold">3. Data storage</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Your notes and account information are stored securely using
-              Supabase, which is hosted on AWS infrastructure. Data is encrypted
-              in transit (TLS) and at rest. Text that has not been saved yet is
-              also kept in your browser, on your device, until it is saved or
-              you sign out.
+              Signing in is handled by Firebase Authentication, a service of
+              Google. It stores your email address and a protected form of your
+              password. Scribe itself never sees your password. Your notes are
+              stored in Scribe&apos;s own database. Data is encrypted in transit
+              (TLS) and at rest. Text that has not been saved yet is also kept
+              in your browser, on your device, until it is saved or you sign
+              out.
             </p>
           </section>
 

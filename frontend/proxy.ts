@@ -1,15 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { contentSecurityPolicy } from "@/lib/csp"
+import { contentSecurityPolicy, type PageNeeds } from "@/lib/csp"
 
-/** Pages that the server renders for each visit. Only they can have a nonce. */
-const WITH_NONCE = new Set(["/"])
+/**
+ * Pages that the server renders for each visit, in app/(with-nonce). Only they can
+ * have a nonce. Next to each is what it may connect to.
+ */
+const WITH_NONCE = new Map<string, PageNeeds>([
+  ["/", { firebase: true, google: true }],
+  ["/dashboard", { firebase: true, api: true }],
+  ["/auth/action", { firebase: true, api: true }],
+])
 
 /** Adds the Content Security Policy to every page. */
 export function proxy(request: NextRequest) {
-  const nonce = WITH_NONCE.has(request.nextUrl.pathname)
-    ? btoa(crypto.randomUUID())
-    : undefined
-  const policy = contentSecurityPolicy(nonce)
+  const needs = WITH_NONCE.get(request.nextUrl.pathname)
+  const nonce = needs && btoa(crypto.randomUUID())
+  const policy = contentSecurityPolicy(nonce, needs)
 
   // Next.js reads the nonce from this header and adds it to its own scripts.
   const headers = new Headers(request.headers)

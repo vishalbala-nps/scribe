@@ -8,12 +8,15 @@ import {
   Save,
   Star,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { ForgotPasswordDialog } from "@/components/forgot-password-dialog"
 import { FullPageLink } from "@/components/full-page-link"
 import { SignInDialog } from "@/components/sign-in-dialog"
 import { SignUpDialog } from "@/components/sign-up-dialog"
 import { TitleBar } from "@/components/titlebar"
 import { Button } from "@/components/ui/button"
+import { currentPerson } from "@/lib/auth"
+import { goTo } from "@/lib/go-to"
 
 const features = [
   {
@@ -55,7 +58,16 @@ const features = [
 ]
 
 export default function LandingPage() {
-  const [dialog, setDialog] = useState<"sign-in" | "sign-up" | null>(null)
+  const [dialog, setDialog] = useState<"sign-in" | "sign-up" | "forgot" | null>(
+    null
+  )
+  const [email, setEmail] = useState("")
+
+  // Only once at the start. The dialogs leave this page themselves when they are
+  // done, for example after the email to confirm the address was sent.
+  useEffect(() => {
+    void currentPerson().then((person) => person && goTo("/dashboard"))
+  }, [])
 
   return (
     <div className="flex min-h-svh flex-col">
@@ -158,10 +170,20 @@ export default function LandingPage() {
       <SignInDialog
         open={dialog === "sign-in"}
         onClose={() => setDialog(null)}
+        onForgot={(email) => {
+          setEmail(email)
+          setDialog("forgot")
+        }}
         onSignUp={() => setDialog("sign-up")}
       />
       <SignUpDialog
         open={dialog === "sign-up"}
+        onClose={() => setDialog(null)}
+        onSignIn={() => setDialog("sign-in")}
+      />
+      <ForgotPasswordDialog
+        open={dialog === "forgot"}
+        email={email}
         onClose={() => setDialog(null)}
         onSignIn={() => setDialog("sign-in")}
       />

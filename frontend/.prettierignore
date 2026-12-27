@@ -3,3 +3,6 @@ node_modules/
 package-lock.json
 AGENTS.md
 public/
+
+# Generated from ../server/openapi.json
+lib/api/schema.d.ts

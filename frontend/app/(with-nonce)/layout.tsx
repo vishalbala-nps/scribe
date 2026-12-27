@@ -2,10 +2,11 @@ import { headers } from "next/headers"
 import { ThemeProvider } from "@/components/theme-provider"
 
 /**
- * People type their password on this page. Reading the headers makes the server
- * render it for each visit, so that each visit gets its own nonce.
+ * The pages where people type a password or are signed in. Reading the headers
+ * makes the server render them for each visit, so that each visit gets its own
+ * nonce. A new page also has to be added to the list in proxy.ts.
  */
-export default async function LandingLayout({
+export default async function WithNonceLayout({
   children,
 }: {
   children: React.ReactNode

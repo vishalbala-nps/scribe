@@ -12,9 +12,21 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: { baseURL: APP_URL, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: "npx next start -H localhost -p 3200",
-    url: APP_URL,
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      command: "npx next start -H localhost -p 3200",
+      url: APP_URL,
+      reuseExistingServer: false,
+    },
+    {
+      // Firebase's own copy of its sign-in, for tests. A project whose name starts
+      // with "demo-" never reaches the real Firebase, and it sends no emails.
+      command:
+        "npx firebase emulators:start --only auth --project demo-scribe --config tests/e2e/firebase.json",
+      url: "http://localhost:9198",
+      reuseExistingServer: false,
+      // It needs a moment to stop what it started.
+      gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
+    },
+  ],
 })

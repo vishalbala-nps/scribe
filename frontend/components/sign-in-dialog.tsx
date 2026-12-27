@@ -1,19 +1,25 @@
+import { useRef } from "react"
 import { AuthDialog } from "@/components/auth-dialog"
+import { FormError } from "@/components/form-error"
 import { FormField } from "@/components/form-field"
 import { GoogleButton } from "@/components/google-button"
 import { PasswordField } from "@/components/password-field"
-import { Button } from "@/components/ui/button"
+import { SubmitButton } from "@/components/submit-button"
+import { signIn } from "@/lib/auth"
+import { goTo } from "@/lib/go-to"
+import { useSignIn } from "@/lib/use-sign-in"
 
-/** Only shows the form. M10 makes it work. */
+type Props = {
+  /** What the person already typed as their email comes along. */
+  onForgot: (email: string) => void
+  onSignUp: () => void
+}
+
 export function SignInDialog({
   open,
   onClose,
-  onSignUp,
-}: {
-  open: boolean
-  onClose: () => void
-  onSignUp: () => void
-}) {
+  ...props
+}: { open: boolean; onClose: () => void } & Props) {
   return (
     <AuthDialog
       open={open}
@@ -21,9 +27,25 @@ export function SignInDialog({
       title="Sign in"
       description="Welcome back"
     >
-      {/* "post" keeps the password out of the address if the form is ever sent. */}
-      <form method="post" className="space-y-3">
+      <SignInForm {...props} />
+    </AuthDialog>
+  )
+}
+
+/** On its own, so that closing the dialog forgets what was typed. */
+function SignInForm({ onForgot, onSignUp }: Props) {
+  const email = useRef<HTMLInputElement>(null)
+  const { busy, error, submit, google } = useSignIn(async (form) => {
+    await signIn(String(form.get("email")), String(form.get("password")))
+    await goTo("/dashboard")
+  })
+
+  return (
+    <>
+      {/* "post" keeps the password out of the address if the browser sends it. */}
+      <form method="post" onSubmit={submit} className="space-y-3">
         <FormField
+          ref={email}
           label="Email"
           name="email"
           type="email"
@@ -34,17 +56,17 @@ export function SignInDialog({
           <PasswordField autoComplete="current-password" />
           <button
             type="button"
+            onClick={() => onForgot(email.current?.value ?? "")}
             className="text-xs text-muted-foreground underline-offset-4 hover:underline"
           >
             Forgot password?
           </button>
         </div>
-        <Button type="button" size="lg" className="w-full">
-          Sign in
-        </Button>
+        <FormError>{error}</FormError>
+        <SubmitButton busy={busy}>Sign in</SubmitButton>
       </form>
 
-      <GoogleButton />
+      <GoogleButton onClick={google} />
 
       <p className="text-center text-sm text-muted-foreground">
         Don&apos;t have an account?{" "}
@@ -56,6 +78,6 @@ export function SignInDialog({
           Sign up
         </button>
       </p>
-    </AuthDialog>
+    </>
   )
 }

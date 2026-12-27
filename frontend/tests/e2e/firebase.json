@@ -1,0 +1,8 @@
+{
+  "emulators": {
+    "auth": { "host": "localhost", "port": 9198 },
+    "hub": { "port": 9196 },
+    "logging": { "port": 9195 },
+    "ui": { "enabled": false }
+  }
+}

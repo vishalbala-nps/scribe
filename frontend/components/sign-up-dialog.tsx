@@ -1,10 +1,15 @@
 import { useState } from "react"
 import { AuthDialog } from "@/components/auth-dialog"
 import { Collapse } from "@/components/collapse"
+import { FormError } from "@/components/form-error"
 import { FormField } from "@/components/form-field"
 import { GoogleButton } from "@/components/google-button"
 import { PasswordField } from "@/components/password-field"
-import { Button } from "@/components/ui/button"
+import { SubmitButton } from "@/components/submit-button"
+import { AuthError, signUp } from "@/lib/auth"
+import { goTo } from "@/lib/go-to"
+import { passwordProblem } from "@/lib/password"
+import { useSignIn } from "@/lib/use-sign-in"
 
 export function SignUpDialog({
   open,
@@ -27,18 +32,25 @@ export function SignUpDialog({
   )
 }
 
-/** Only shows the form. M10 makes it work. */
+/** On its own, so that closing the dialog forgets what was typed. */
 function SignUpForm({ onSignIn }: { onSignIn: () => void }) {
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
   // Whoever types a password has chosen to use an email address. The second
   // password then takes the place of the other choices.
   const withEmail = password !== ""
+  const { busy, error, submit, google } = useSignIn(async (form) => {
+    const problem = passwordProblem(password, confirm)
+    if (problem) throw new AuthError(problem)
+    const sent = await signUp(String(form.get("email")), password)
+    // The dashboard asks to confirm the email first.
+    await goTo(sent ? "/dashboard" : "/dashboard?unsent")
+  })
 
   return (
     <div>
-      {/* "post" keeps the password out of the address if the form is ever sent. */}
-      <form method="post" className="space-y-3">
+      {/* "post" keeps the password out of the address if the browser sends it. */}
+      <form method="post" onSubmit={submit} className="space-y-3">
         <FormField
           label="Email"
           name="email"
@@ -69,14 +81,13 @@ function SignUpForm({ onSignIn }: { onSignIn: () => void }) {
             </div>
           </Collapse>
         </div>
-        <Button type="button" size="lg" className="w-full">
-          Create account
-        </Button>
+        <FormError>{error}</FormError>
+        <SubmitButton busy={busy}>Create account</SubmitButton>
       </form>
 
       <Collapse open={!withEmail}>
         <div className="space-y-6 pt-6 pb-1">
-          <GoogleButton />
+          <GoogleButton onClick={google} />
           <p className="text-center text-sm text-muted-foreground">
             Already have an account?{" "}
             <button

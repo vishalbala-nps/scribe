@@ -15,9 +15,9 @@ function files(dir: string): string[] {
   })
 }
 
-it("only the privacy page mentions Supabase, until M10 changes it", () => {
+it("nothing mentions Supabase, which only the website in web/ uses", () => {
   const found = files(root)
     .filter((file) => /supabase/i.test(readFileSync(file, "utf8")))
     .map((file) => path.relative(root, file))
-  expect(found).toEqual([path.join("app", "(public)", "privacy", "page.tsx")])
+  expect(found).toEqual([])
 })

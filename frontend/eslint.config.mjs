@@ -5,6 +5,23 @@ import nextTs from "eslint-config-next/typescript"
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    // Everything about signing in stays in one place.
+    ignores: ["lib/auth/**", "tests/unit/auth.test.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["firebase", "firebase/*", "@firebase/*"],
+              message: "Use the functions in lib/auth instead.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

@@ -78,32 +78,36 @@ test("the two dialogs lead to each other", async ({ page }) => {
 })
 
 for (const { title, opener, password, fields, buttons } of forms) {
-  // Until M10, the forms only show. A password must never reach the address.
-  test(`"${title}" has all fields, and sends nothing`, async ({ page }) => {
+  test(`"${title}" has all fields and buttons`, async ({ page }) => {
     await open(page, opener)
-    await page.waitForLoadState("networkidle")
     const form = dialog(page, title)
-    const sent: string[] = []
-    page.on("request", (request) => sent.push(request.url()))
-
     for (const [label, value] of Object.entries(fields)) {
-      const field = form.getByLabel(label, { exact: true })
-      await field.fill(value)
-      await field.press("Enter")
+      await form.getByLabel(label, { exact: true }).fill(value)
     }
     await expect(form.getByRole("textbox")).toHaveCount(
       Object.keys(fields).length
     )
     for (const name of buttons) {
-      await form.getByRole("button", { name, exact: true }).click()
+      await expect(
+        form.getByRole("button", { name, exact: true })
+      ).toBeVisible()
     }
-    await page.waitForTimeout(300)
+    // Even if the browser sent the form by itself, no password would reach the
+    // address.
+    await expect(form.locator("form")).toHaveAttribute("method", "post")
+  })
 
+  test(`"${title}" sends nothing while a field is empty`, async ({ page }) => {
+    await open(page, opener)
+    await page.waitForLoadState("networkidle")
+    const sent: string[] = []
+    page.on("request", (request) => sent.push(request.url()))
+    const form = dialog(page, title)
+    await form.getByLabel("Email").fill("ada@example.test")
+    await form.getByRole("button", { name: buttons[0], exact: true }).click()
+    await page.waitForTimeout(300)
     expect(sent).toEqual([])
     await expect(page).toHaveURL("/")
-    for (const [label, value] of Object.entries(fields)) {
-      await expect(form.getByLabel(label, { exact: true })).toHaveValue(value)
-    }
   })
 
   test(`"${title}" hides passwords and helps password managers`, async ({

@@ -6,7 +6,9 @@ import { FormField } from "@/components/form-field"
 
 /** A password with a button to show it. */
 export function PasswordField(
-  props: Omit<React.ComponentProps<typeof FormField>, "label" | "type">
+  props: Omit<React.ComponentProps<typeof FormField>, "label" | "type"> & {
+    label?: string
+  }
 ) {
   const [visible, setVisible] = useState(false)
   const Icon = visible ? EyeOff : Eye

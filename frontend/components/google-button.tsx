@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
  * The second choice in both dialogs, with a line above it. With Google, signing
  * in and creating an account are the same step.
  */
-export function GoogleButton() {
+export function GoogleButton({ onClick }: { onClick: () => void }) {
   return (
     <>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -15,6 +15,7 @@ export function GoogleButton() {
       </div>
       <Button
         type="button"
+        onClick={onClick}
         variant="outline"
         size="lg"
         className="w-full gap-2"
