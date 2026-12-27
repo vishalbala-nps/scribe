@@ -28,6 +28,7 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 ## Repository
 
 * `web/` — the website. Run all `npm` commands here.
+* `frontend/` — the new website, which will use the API in `server/` and replace `web/`. So far it has the public pages, and the sign-in and sign-up forms without a function. It has the same `npm` commands as `web/` and needs no environment variables yet.
 * `server/` — the new API, in Java 17 with Spring Boot. It signs people in and stores their notes, and the website does not use it yet: `POST /api/v1/auth/exchange` takes a Firebase token and gives one of our own, which is valid for 30 days. `GET /api/v1/me` shows the ID of the user, and `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
   The notes are at `/api/v1/notes`: list (`page`, `limit`, `folderId`, `pinned`, and `q` to search), create, open, change, move to a folder and delete.
   The folders are at `/api/v1/folders`: list with the number of notes, create, rename, move into another folder and delete with everything inside.
