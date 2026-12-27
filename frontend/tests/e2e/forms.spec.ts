@@ -17,19 +17,14 @@ const forms = [
     opener: "Sign in",
     password: "current-password",
     fields: { Email: "ada@example.test", Password: "correct-horse" },
-    buttons: ["Continue with Google", "Sign in", "Forgot password?"],
+    buttons: ["Sign in", "Forgot password?", "Continue with Google"],
   },
   {
     title: SIGN_UP,
     opener: "Get started",
     password: "new-password",
-    fields: {
-      Name: "Ada",
-      Email: "ada@example.test",
-      Password: "correct-horse",
-      "Confirm password": "correct-horse",
-    },
-    buttons: ["Continue with Google", "Create account"],
+    fields: { Email: "ada@example.test", Password: "correct-horse" },
+    buttons: ["Create account", "Continue with Google"],
   },
 ]
 
@@ -87,6 +82,9 @@ for (const { title, opener, password, fields, buttons } of forms) {
     const sent: string[] = []
     page.on("request", (request) => sent.push(request.url()))
 
+    await expect(form.getByRole("textbox")).toHaveCount(
+      Object.keys(fields).length
+    )
     for (const [label, value] of Object.entries(fields)) {
       const field = form.getByLabel(label, { exact: true })
       await field.fill(value)
@@ -108,29 +106,36 @@ for (const { title, opener, password, fields, buttons } of forms) {
     page,
   }) => {
     await open(page, opener)
-    const passwords = page.getByLabel(/password$/i)
-    await expect(passwords).toHaveCount(title === SIGN_IN ? 1 : 2)
-    for (const field of await passwords.all()) {
-      await expect(field).toHaveAttribute("type", "password")
-      await expect(field).toHaveAttribute("autocomplete", password)
-    }
+    const field = page.getByLabel("Password", { exact: true })
+    await expect(field).toHaveAttribute("type", "password")
+    await expect(field).toHaveAttribute("autocomplete", password)
     await expect(page.getByLabel("Email")).toHaveAttribute(
       "autocomplete",
       "email"
     )
   })
 
+  test(`"${title}" can show the password`, async ({ page }) => {
+    await open(page, opener)
+    const field = page.getByLabel("Password", { exact: true })
+    await field.fill("correct-horse")
+    await page.getByRole("button", { name: "Show password" }).click()
+    await expect(field).toHaveAttribute("type", "text")
+    await page.getByRole("button", { name: "Hide password" }).click()
+    await expect(field).toHaveAttribute("type", "password")
+    await expect(field).toHaveValue("correct-horse")
+  })
+
   // With Google, signing in and creating an account are the same step.
-  test(`"${title}" offers Google above the fields`, async ({ page }) => {
+  test(`"${title}" offers Google below the email form`, async ({ page }) => {
     await open(page, opener)
     const google = await dialog(page, title)
       .getByRole("button", { name: "Continue with Google" })
       .boundingBox()
-    const field = await dialog(page, title)
-      .getByRole("textbox")
-      .first()
+    const send = await dialog(page, title)
+      .getByRole("button", { name: buttons[0], exact: true })
       .boundingBox()
-    expect(google!.y + google!.height).toBeLessThan(field!.y)
+    expect(google!.y).toBeGreaterThan(send!.y + send!.height)
   })
 
   test(`"${title}" fits on a small phone`, async ({ page }) => {

@@ -1,5 +1,6 @@
 import { FormField } from "@/components/form-field"
 import { GoogleButton } from "@/components/google-button"
+import { PasswordField } from "@/components/password-field"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,17 +30,8 @@ export function SignUpDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <GoogleButton />
-
         {/* "post" keeps the password out of the address if the form is ever sent. */}
         <form method="post" className="space-y-3">
-          <FormField
-            label="Name"
-            name="name"
-            type="text"
-            autoComplete="name"
-            placeholder="Your name"
-          />
           <FormField
             label="Email"
             name="email"
@@ -47,24 +39,13 @@ export function SignUpDialog({
             autoComplete="email"
             placeholder="you@example.com"
           />
-          <FormField
-            label="Password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            placeholder="••••••••"
-          />
-          <FormField
-            label="Confirm password"
-            name="confirm"
-            type="password"
-            autoComplete="new-password"
-            placeholder="••••••••"
-          />
+          <PasswordField autoComplete="new-password" />
           <Button type="button" size="lg" className="w-full">
             Create account
           </Button>
         </form>
+
+        <GoogleButton />
 
         <p className="text-center text-sm text-muted-foreground">
           Already have an account?{" "}

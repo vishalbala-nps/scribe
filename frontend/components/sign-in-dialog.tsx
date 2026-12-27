@@ -1,5 +1,6 @@
 import { FormField } from "@/components/form-field"
 import { GoogleButton } from "@/components/google-button"
+import { PasswordField } from "@/components/password-field"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -27,8 +28,6 @@ export function SignInDialog({
           <DialogDescription>Welcome back</DialogDescription>
         </DialogHeader>
 
-        <GoogleButton />
-
         {/* "post" keeps the password out of the address if the form is ever sent. */}
         <form method="post" className="space-y-3">
           <FormField
@@ -39,13 +38,7 @@ export function SignInDialog({
             placeholder="you@example.com"
           />
           <div className="space-y-1">
-            <FormField
-              label="Password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              placeholder="••••••••"
-            />
+            <PasswordField autoComplete="current-password" />
             <button
               type="button"
               className="text-xs text-muted-foreground underline-offset-4 hover:underline"
@@ -57,6 +50,8 @@ export function SignInDialog({
             Sign in
           </Button>
         </form>
+
+        <GoogleButton />
 
         <p className="text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}
