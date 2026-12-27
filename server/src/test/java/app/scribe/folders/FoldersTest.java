@@ -1,6 +1,7 @@
 package app.scribe.folders;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -16,13 +17,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import app.scribe.ApiTest;
 import app.scribe.account.User;
 import app.scribe.notes.Note;
+import app.scribe.notes.NoteRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -35,6 +42,12 @@ class FoldersTest extends ApiTest {
 
 	@MockitoSpyBean
 	private FolderRepository folders;
+
+	@Autowired
+	private FolderService service;
+
+	@Autowired
+	private NoteRepository notes;
 
 	private User anna;
 
@@ -313,6 +326,38 @@ class FoldersTest extends ApiTest {
 			// Not 401, which would sign the person out.
 			assertThat(answers.get(1)).isIn(201, 404);
 			list().andExpect(content().json("{\"folders\":[],\"noteCount\":0}"));
+		}
+	}
+
+	/** Autosave takes no lock. It gets a clear answer, and the note does not come back. */
+	@ParameterizedTest
+	@ValueSource(strings = {"note", "folder"})
+	void aTextThatIsSavedDuringTheDeleteIsNotFound(String deleted) throws Exception {
+		Folder top = newFolder(anna, "Top");
+		Folder child = newFolder(anna, top.getId(), "Child");
+		Note note = newNote(anna, child.getId(), "Typing", NOW);
+		var autosave = Executors.newSingleThreadExecutor();
+		try {
+			// The delete has happened, but its transaction is still open. The other
+			// request still sees the note, and has to wait when it wants to save.
+			Future<Integer> answer = transaction.execute(status -> {
+				if (deleted.equals("note")) {
+					notes.delete(note.getId(), anna.getId());
+				}
+				else {
+					service.delete(anna.getId(), top.getId());
+				}
+				Future<Integer> saving = autosave.submit(() -> ask(anna, PATCH, "/api/v1/notes/" + note.getId(),
+						"{\"content\":\"typed\"}").andReturn().getResponse().getStatus());
+				assertThatThrownBy(() -> saving.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+				return saving;
+			});
+
+			assertThat(answer.get()).isEqualTo(404);
+			assertThat(stored(note.getId())).isNull();
+		}
+		finally {
+			autosave.shutdownNow();
 		}
 	}
 
