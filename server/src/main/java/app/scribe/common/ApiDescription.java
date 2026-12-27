@@ -26,7 +26,6 @@ class ApiDescription implements OpenApiCustomizer {
 
 	/** What a client has to send. Everything else in a request is optional. */
 	private static final Map<String, String> REQUIRED = Map.of(
-			"ExchangeRequest", "firebaseToken",
 			"NewFolder", "name",
 			"NewName", "name",
 			"MoveNote", "folderId",
@@ -39,9 +38,13 @@ class ApiDescription implements OpenApiCustomizer {
 		api.setServers(List.of(new Server().url("/")));
 		// Swagger UI asks for this token under "Authorize".
 		api.getComponents().addSecuritySchemes("token",
-				new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer"));
+				new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer")
+						.description("The Firebase token of a person with a confirmed email. It is valid for one hour. "
+								+ "To get one by hand, sign in on the page in server/auth-test and press Copy."));
 		api.setSecurity(List.of(new SecurityRequirement().addList("token")));
-		api.getPaths().get("/api/v1/auth/exchange").getPost().setSecurity(List.of());
+		api.getPaths().get("/api/v1/account/sign-out-everywhere").getPost()
+				.description("Signs this person out on all devices, also on the one that asks. "
+						+ "All tokens from before are refused from now on.");
 		api.getPaths().get("/api/v1/export").getGet().getResponses().get("200")
 				.setContent(content("application/zip", type("string").format("binary")));
 

@@ -44,23 +44,30 @@
 </form>
 
 <fieldset>
-	<legend>3. Exchange for a Scribe token</legend>
-	<button id="exchange">Exchange</button>
-	<pre id="exchanged">–</pre>
-	<details><summary>Firebase token</summary><pre id="firebaseToken">–</pre></details>
-	<details><summary>Scribe token</summary><pre id="scribeToken">–</pre></details>
+	<legend>3. The token</legend>
+	<button id="copy">Copy</button>
+	<button id="renew">Get a new token</button>
+	Copy it into Swagger UI under "Authorize". A new one is needed after you confirm your email.
+	<pre id="tokenInfo">–</pre>
+	<details><summary>Token</summary><pre id="token">–</pre></details>
 </fieldset>
 
 <fieldset>
 	<legend>4. Ask the API who I am</legend>
-	<button id="meScribe">With the Scribe token (200)</button>
-	<button id="meFirebase">With the Firebase token (401)</button>
+	<button id="meToken">With the token (200)</button>
 	<button id="meNone">Without a token (401)</button>
+	<button id="meOld">With the old token, after step 5 or 6 (401)</button>
 	<pre id="me">–</pre>
 </fieldset>
 
 <fieldset>
-	<legend>5. Delete</legend>
+	<legend>5. Sign out on all devices</legend>
+	<button id="signOutEverywhere">Sign out on all devices</button> Tokens from before stop working, also here.
+	<pre id="signedOut">–</pre>
+</fieldset>
+
+<fieldset>
+	<legend>6. Delete</legend>
 	<button id="delete">Delete my account</button> With all notes, here and at Firebase.
 	<pre id="deleted">–</pre>
 </fieldset>
@@ -87,14 +94,8 @@
 	};
 
 	let auth = null;
-	let scribeToken = null;
-	const forgetScribeToken = () => {
-		scribeToken = null;
-		show("scribeToken", "–");
-		show("exchanged", "–");
-		show("me", "–");
-		show("deleted", "–");
-	};
+	let oldToken = null; // The one from before signing out everywhere or deleting.
+	const clear = (...outputs) => outputs.forEach((id) => show(id, "–"));
 
 	if ($("apiKey").value && $("projectId").value) {
 		auth = getAuth(initializeApp({
@@ -104,14 +105,15 @@
 		}));
 		onIdTokenChanged(auth, async (user) => {
 			if (!user) {
-				forgetScribeToken();
 				show("user", "Not signed in");
-				show("firebaseToken", "–");
+				clear("token", "tokenInfo");
 				return;
 			}
-			const { token, claims } = await user.getIdTokenResult();
+			const { token, claims, authTime, expirationTime } = await user.getIdTokenResult();
 			show("user", { email: claims.email, email_verified: claims.email_verified, firebase_id: user.uid });
-			show("firebaseToken", token);
+			show("token", token);
+			const time = (text) => new Date(text).toLocaleTimeString();
+			show("tokenInfo", `Signed in at ${time(authTime)}\nValid until ${time(expirationTime)}`);
 		});
 	}
 
@@ -132,7 +134,7 @@
 
 	// Firebase
 	const switchTo = (signIn) => step("user", async () => {
-		forgetScribeToken();
+		clear("me", "signedOut", "deleted");
 		await signIn();
 	});
 	$("login").onsubmit = switchTo(() => signInWithEmailAndPassword(auth, $("email").value, $("password").value));
@@ -141,7 +143,7 @@
 	$("signOut").onclick = switchTo(() => signOut(auth));
 	$("verify").onclick = step("user", async () => {
 		await sendEmailVerification(signedIn());
-		show("user", "Email sent. Click the link in it, then press Exchange.");
+		show("user", "Email sent. Click the link in it, then press 'Get a new token'.");
 	});
 
 	// The API
@@ -157,42 +159,48 @@
 	};
 	const result = ({ status, body }) => `${status}\n${body ? JSON.stringify(body, null, 2) : "(empty answer)"}`;
 
-	$("exchange").onclick = step("exchanged", async () => {
-		forgetScribeToken();
-		// "true" asks Firebase for a new token, which knows if the email was verified since.
-		const firebaseToken = await signedIn().getIdToken(true);
-		const answer = await ask("/api/v1/auth/exchange", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ firebaseToken }),
-		});
-		if (answer.status === 200) {
-			scribeToken = answer.body.token;
-			show("scribeToken", scribeToken);
-			show("exchanged", `200\nValid for ${answer.body.expiresInSeconds / 86400} days`);
-		} else {
-			show("exchanged", result(answer));
-		}
+	const as = (token, method = "GET") => ({ method, headers: { Authorization: "Bearer " + token } });
+
+	// The same token until shortly before it expires. Then Firebase gives a new one.
+	const currentToken = () => signedIn().getIdToken();
+
+	$("copy").onclick = step("tokenInfo", async () => {
+		await navigator.clipboard.writeText(await currentToken());
+		$("copy").textContent = "Copied";
+		setTimeout(() => ($("copy").textContent = "Copy"), 1500);
+	});
+	// The old one does not know that the email was confirmed since.
+	$("renew").onclick = step("tokenInfo", () => signedIn().getIdToken(true));
+
+	const me = (getOptions) => step("me", async () => {
+		show("me", result(await ask("/api/v1/me", await getOptions())));
+	});
+	$("meToken").onclick = me(async () => as(await currentToken()));
+	$("meNone").onclick = me(() => ({}));
+	$("meOld").onclick = me(() => {
+		if (!oldToken) throw new Error("Do step 5 or 6 first.");
+		return as(oldToken);
 	});
 
-	const me = (getToken) => step("me", async () => {
-		const token = await getToken();
-		show("me", result(await ask("/api/v1/me", token ? { headers: { Authorization: "Bearer " + token } } : {})));
+	$("signOutEverywhere").onclick = step("signedOut", async () => {
+		const token = await currentToken();
+		const answer = await ask("/api/v1/account/sign-out-everywhere", as(token, "POST"));
+		if (answer.status === 204) {
+			oldToken = token;
+			await signOut(auth); // This page still remembers the sign-in.
+		}
+		show("signedOut", result(answer));
 	});
-	$("meScribe").onclick = me(() => {
-		if (!scribeToken) throw new Error("Exchange first.");
-		return scribeToken;
-	});
-	$("meFirebase").onclick = me(() => signedIn().getIdToken());
-	$("meNone").onclick = me(() => null);
 
 	$("delete").onclick = step("deleted", async () => {
-		if (!scribeToken) throw new Error("Exchange first.");
+		const token = await currentToken();
 		if (!confirm("Delete this account and all its notes for good?")) return;
-		show("deleted", result(await ask("/api/v1/account", {
-			method: "DELETE",
-			headers: { Authorization: "Bearer " + scribeToken },
-		})));
+		const answer = await ask("/api/v1/account", as(token, "DELETE"));
+		if (answer.status === 204) {
+			oldToken = token;
+			await signOut(auth);
+		}
+		show("deleted", result(answer));
 	});
 </script>
 </body>

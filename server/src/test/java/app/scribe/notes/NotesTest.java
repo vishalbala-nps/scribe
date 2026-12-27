@@ -98,9 +98,7 @@ class NotesTest extends ApiTest {
 
 	@Test
 	void aDeletedUserCannotCreateANote() throws Exception {
-		transaction.executeWithoutResult(status -> entities.remove(entities.find(User.class, anna.getId())));
-
-		ask(anna, POST, NOTES, "{\"title\":\"Late\"}")
+		createWhileDeleted(anna, NOTES, "{\"title\":\"Late\"}")
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("unauthorized"));
 	}

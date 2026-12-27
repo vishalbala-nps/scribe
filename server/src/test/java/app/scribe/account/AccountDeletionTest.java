@@ -1,84 +1,45 @@
 package app.scribe.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import app.scribe.ApiTest;
-import app.scribe.export.ExportTest;
 import app.scribe.folders.Folder;
 import app.scribe.notes.Note;
 import com.google.firebase.ErrorCode;
 import com.google.firebase.auth.AuthErrorCode;
-import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
-import com.google.firebase.auth.FirebaseToken;
-import com.jayway.jsonpath.JsonPath;
-import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.http.MediaType;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest
-@AutoConfigureMockMvc
-@ExtendWith(OutputCaptureExtension.class)
-class AccountDeletionTest {
-
-	private static final Instant NOW = Instant.parse("2026-06-15T12:00:00Z");
-
-	@Autowired
-	private MockMvc mvc;
-
-	@Autowired
-	private EntityManager entities;
-
-	@Autowired
-	private TransactionTemplate transaction;
+class AccountDeletionTest extends ApiTest {
 
 	@MockitoSpyBean
 	private UserRepository users;
-
-	@MockitoSpyBean
-	private FirebaseAuth firebase;
 
 	private record Person(String id, String token) {
 	}
 
 	/** Signs a person in, and gives them three nested folders and four notes. */
 	private Person personWithNotes(String name) throws Exception {
-		FirebaseToken token = mock(FirebaseToken.class);
-		when(token.getUid()).thenReturn(name);
-		when(token.isEmailVerified()).thenReturn(true);
-		doReturn(token).when(firebase).verifyIdToken("firebase-" + name, true);
+		Person person = new Person(name, token(name, Instant.now()));
 		doNothing().when(firebase).deleteUser(name);
-		String ours = JsonPath.read(exchange("firebase-" + name)
-				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.token");
+		me(person).andExpect(status().isOk());
 
 		save(new Note(name, null, "No folder", "", NOW));
 		UUID folder = null;
@@ -86,25 +47,15 @@ class AccountDeletionTest {
 			folder = save(new Folder(name, folder, title, NOW)).getId();
 			save(new Note(name, folder, "In " + title, "text", NOW));
 		}
-		return new Person(name, ours);
-	}
-
-	private <T> T save(T entity) {
-		transaction.executeWithoutResult(status -> entities.persist(entity));
-		return entity;
-	}
-
-	private ResultActions exchange(String firebaseToken) throws Exception {
-		return mvc.perform(post("/api/v1/auth/exchange").contentType(MediaType.APPLICATION_JSON)
-				.content("{\"firebaseToken\":\"" + firebaseToken + "\"}"));
+		return person;
 	}
 
 	private ResultActions deleteAccount(Person person) throws Exception {
-		return mvc.perform(delete("/api/v1/account").header("Authorization", "Bearer " + person.token()));
+		return ask(person.token(), HttpMethod.DELETE, "/api/v1/account", null);
 	}
 
 	private ResultActions me(Person person) throws Exception {
-		return mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + person.token()));
+		return ask(person.token(), HttpMethod.GET, "/api/v1/me", null);
 	}
 
 	private long count(String entity, String owner, Person person) {
@@ -148,22 +99,16 @@ class AccountDeletionTest {
 	void afterwardsNoTokenWorksAndTheUserDoesNotComeBack() throws Exception {
 		Person carl = personWithNotes("delete-carl");
 		deleteAccount(carl).andExpect(status().isNoContent());
-		doThrow(firebaseSays(AuthErrorCode.USER_NOT_FOUND)).when(firebase).verifyIdToken("firebase-delete-carl", true);
+		// The token itself is good for up to an hour, but Firebase no longer knows the person.
+		doThrow(firebaseSays(AuthErrorCode.USER_NOT_FOUND)).when(firebase).verifyIdToken(carl.token(), true);
 
-		me(carl).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("unauthorized"));
-		exchange("firebase-delete-carl").andExpect(status().isUnauthorized());
-		assertThat(users.existsById("delete-carl")).isFalse();
-		// Our token stays valid for up to 30 days, but there is nothing left to see.
-		for (String list : new String[] {"/notes", "/notes?q=in", "/folders"}) {
-			mvc.perform(get("/api/v1" + list).header("Authorization", "Bearer " + carl.token()))
-					.andExpect(status().isOk()).andExpect(jsonPath("$..id").isEmpty());
+		for (String address : new String[] {"/me", "/notes", "/notes?q=in", "/folders", "/export"}) {
+			ask(carl.token(), HttpMethod.GET, "/api/v1" + address, null)
+					.andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("unauthorized"));
 		}
-		byte[] zip = mvc.perform(get("/api/v1/export").header("Authorization", "Bearer " + carl.token()))
-				.andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
-		assertThat(ExportTest.unzip(zip)).isEmpty();
-
-		// Asking again when everything is gone is not an error.
-		deleteAccount(carl).andExpect(status().isNoContent());
+		create(carl, "/api/v1/notes", "{}").andExpect(status().isUnauthorized());
+		deleteAccount(carl).andExpect(status().isUnauthorized());
+		assertHasNothing(carl);
 	}
 
 	@Test
@@ -197,7 +142,8 @@ class AccountDeletionTest {
 		deleteAccount(finn).andExpect(status().isInternalServerError());
 		assertHasEverything(finn);
 
-		reset(users); // It works again.
+		reset(users); // It works again. Firebase has already deleted the person.
+		doThrow(firebaseSays(AuthErrorCode.USER_NOT_FOUND)).when(firebase).verifyIdToken(finn.token(), true);
 		doThrow(firebaseSays(AuthErrorCode.USER_NOT_FOUND)).when(firebase).deleteUser("delete-finn");
 		deleteAccount(finn).andExpect(status().isNoContent());
 		assertHasNothing(finn);
@@ -207,6 +153,11 @@ class AccountDeletionTest {
 	void whatIsCreatedAtTheSameMomentIsDeletedToo() throws Exception {
 		for (int round = 0; round < 50; round++) {
 			Person ida = personWithNotes("delete-ida-" + round);
+			// From this moment on, Firebase no longer knows the person.
+			doAnswer(call -> {
+				doThrow(firebaseSays(AuthErrorCode.USER_NOT_FOUND)).when(firebase).verifyIdToken(ida.token(), true);
+				return null;
+			}).when(firebase).deleteUser(ida.id());
 
 			List<Integer> answers = ApiTest.together(() -> deleteAccount(ida),
 					() -> create(ida, "/api/v1/notes", "{}"),
@@ -219,15 +170,6 @@ class AccountDeletionTest {
 	}
 
 	private ResultActions create(Person person, String address, String body) throws Exception {
-		return mvc.perform(post(address).header("Authorization", "Bearer " + person.token())
-				.contentType(MediaType.APPLICATION_JSON).content(body));
-	}
-
-	@Test
-	void withoutTheDatabaseMeIsAnErrorAndNotASignOut() throws Exception {
-		Person gina = personWithNotes("delete-gina");
-		doThrow(new DataAccessResourceFailureException("secret")).when(users).existsById(any());
-
-		me(gina).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("internal_error"));
+		return ask(person.token(), HttpMethod.POST, address, body);
 	}
 }

@@ -1,32 +1,23 @@
 package app.scribe.account;
 
 import app.scribe.common.ApiException;
-import app.scribe.security.SecurityConfig;
 import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
 import com.google.firebase.auth.FirebaseToken;
-import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.JwsHeader;
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 
 /**
- * Exchanges a Firebase token for one of ours. The only place that turns a person
- * at Firebase into a Scribe user.
+ * Decides who is asking, on every request. The only place that turns a person at
+ * Firebase into a Scribe user.
  */
 @Service
-class SignIn {
-
-	/** Nothing can take a token back before it expires. */
-	private static final Duration VALID_FOR = Duration.ofDays(30);
+public class SignIn {
 
 	/** Firebase's reasons that mean "no". All others mean that something is broken. */
 	private static final Set<AuthErrorCode> REFUSALS = Set.of(
@@ -35,47 +26,62 @@ class SignIn {
 
 	private final FirebaseAuth firebase;
 	private final UserRepository users;
-	private final JwtEncoder tokens;
 
-	SignIn(FirebaseAuth firebase, UserRepository users, JwtEncoder tokens) {
+	SignIn(FirebaseAuth firebase, UserRepository users) {
 		this.firebase = firebase;
 		this.users = users;
-		this.tokens = tokens;
 	}
 
-	record Token(String token, long expiresInSeconds) {
-	}
-
-	Token exchange(String firebaseToken) {
-		if (firebaseToken == null || firebaseToken.isBlank()) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "bad_request");
-		}
-		FirebaseToken person = check(firebaseToken);
+	/** Gives the ID of the user, or an ApiException if the token does not count. */
+	public String userIdOf(String firebaseToken) {
+		FirebaseToken person = check(firebaseToken, false);
 		// Firebase also signs people in who never proved that the email is theirs.
 		if (!person.isEmailVerified()) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "email_not_verified");
 		}
-		String userId = person.getUid();
-		if (!users.existsById(userId)) {
-			create(userId);
+		Instant signedInAt = signedInAt(person);
+
+		Optional<User> user = users.findById(person.getUid());
+		if (user.isEmpty()) {
+			// New here, or deleted. Only Firebase knows. Without this question, the
+			// token of a deleted person could create the user again for up to an hour.
+			check(firebaseToken, true);
+			create(person.getUid());
 		}
-		return createToken(userId);
+		else if (isBeforeSignOut(signedInAt, user.get())) {
+			throw unauthorized();
+		}
+		return person.getUid();
 	}
 
-	private FirebaseToken check(String firebaseToken) {
+	/**
+	 * The library checks the signature, the project and the expiry time by itself. With
+	 * "askFirebase" it also asks over the internet if this sign-in still counts.
+	 */
+	private FirebaseToken check(String firebaseToken, boolean askFirebase) {
 		try {
-			// "true" also asks Firebase if this person still exists. Without it, the
-			// token of a deleted person could create the user again for up to an hour.
-			return firebase.verifyIdToken(firebaseToken, true);
+			return firebase.verifyIdToken(firebaseToken, askFirebase);
 		}
 		catch (FirebaseAuthException error) {
 			AuthErrorCode reason = error.getAuthErrorCode();
 			if (reason != null && REFUSALS.contains(reason)) {
-				throw new ApiException(HttpStatus.UNAUTHORIZED, "unauthorized");
+				throw unauthorized();
 			}
 			// Not the fault of the token. For example, Google cannot be reached.
 			throw new IllegalStateException("Firebase could not check a token", error);
 		}
+	}
+
+	/** The time of the sign-in. It stays the same when the browser renews the token. */
+	private static Instant signedInAt(FirebaseToken person) {
+		if (person.getClaims().get("auth_time") instanceof Number seconds) {
+			return Instant.ofEpochSecond(seconds.longValue());
+		}
+		throw unauthorized();
+	}
+
+	private static boolean isBeforeSignOut(Instant signedInAt, User user) {
+		return user.getSignedOutAt() != null && signedInAt.isBefore(user.getSignedOutAt());
 	}
 
 	private void create(String userId) {
@@ -92,16 +98,7 @@ class SignIn {
 		}
 	}
 
-	private Token createToken(String userId) {
-		Instant now = Instant.now();
-		JwtClaimsSet content = JwtClaimsSet.builder()
-				.subject(userId)
-				.issuer(SecurityConfig.ISSUER)
-				.issuedAt(now)
-				.expiresAt(now.plus(VALID_FOR))
-				.build();
-		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
-		String token = tokens.encode(JwtEncoderParameters.from(header, content)).getTokenValue();
-		return new Token(token, VALID_FOR.toSeconds());
+	private static ApiException unauthorized() {
+		return new ApiException(HttpStatus.UNAUTHORIZED, "unauthorized");
 	}
 }

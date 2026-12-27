@@ -29,16 +29,14 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 
 * `web/` — the website. Run all `npm` commands here.
 * `frontend/` — the new website, which will use the API in `server/` and replace `web/`. So far it has the public pages, and the sign-in and sign-up forms without a function. It has the same `npm` commands as `web/` and needs no environment variables yet.
-* `server/` — the new API, in Java 17 with Spring Boot. It signs people in and stores their notes, and the website does not use it yet: `POST /api/v1/auth/exchange` takes a Firebase token and gives one of our own, which is valid for 30 days. `GET /api/v1/me` shows the ID of the user, and `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
+* `server/` — the new API, in Java 17 with Spring Boot. It stores the notes, and the website does not use it yet. Each request needs the Firebase token of a person with a confirmed email (`Authorization: Bearer ...`), and the first one creates the user. `GET /api/v1/me` shows the ID of the user. `POST /api/v1/account/sign-out-everywhere` signs the person out on all devices: the API remembers the time and refuses all older sign-ins. `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
   The notes are at `/api/v1/notes`: list (`page`, `limit`, `folderId`, `pinned`, and `q` to search), create, open, change, move to a folder and delete.
   The folders are at `/api/v1/folders`: list with the number of notes, create, rename, move into another folder and delete with everything inside.
   `GET /api/v1/export` gives all notes as a zip of `.md` files.
   `./start.sh` also starts Swagger UI at `http://localhost:8080/swagger-ui.html`, a page to try all addresses. It is off unless `SCRIBE_SWAGGER_UI` is `true`.
   `openapi.json` describes all addresses. The tests write it, so commit it when it changes.
   Its data is in an H2 file in `server/data/`. To use another database, set `SCRIBE_DB_URL`, `SCRIBE_DB_USER` and `SCRIBE_DB_PASSWORD`, and add its driver to `pom.xml`.
-  Its keys are in `server/keys/`, which Git ignores. `./start.sh` passes them on as environment variables. The tests need neither.
-  * `firebase.json` (`GOOGLE_APPLICATION_CREDENTIALS`): the key file of a Firebase project, from Project settings → Service accounts → Generate new private key.
-  * `jwt.key` (`SCRIBE_JWT_KEY`): signs our own tokens. `./start.sh` creates it. A new key signs everybody out.
+  Its key is `server/keys/firebase.json`, which Git ignores: the key file of a Firebase project, from Project settings → Service accounts → Generate new private key. `./start.sh` passes its place on as `GOOGLE_APPLICATION_CREDENTIALS`. The tests do not need it.
   `SCRIBE_ALLOWED_ORIGINS` lists the websites that may call the API from a browser.
   Run `./start.sh` here to start it on `http://localhost:8080`, and `./mvnw verify` to test it.
   To try the sign-in by hand, serve the page in `server/auth-test/` with `python3 -m http.server 5500 -d auth-test` and open `http://localhost:5500`.

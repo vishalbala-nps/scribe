@@ -40,6 +40,14 @@ class RestartTest {
 		});
 	}
 
+	/** Spring creates a user with a password, and logs it, unless it is told not to. */
+	@Test
+	void onlyFirebaseCanSignPeopleIn(CapturedOutput output) {
+		start().close();
+
+		assertThat(output).contains("Started").doesNotContain("password");
+	}
+
 	@Test
 	void savedDataIsStillThereAfterARestart() {
 		User anna = new User("anna", Instant.parse("2026-01-01T00:00:00Z"));

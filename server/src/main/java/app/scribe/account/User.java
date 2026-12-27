@@ -18,6 +18,10 @@ public class User {
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
+	/** The last "sign out on all devices". Empty if there was none. Older sign-ins are refused. */
+	@Column(name = "signed_out_at")
+	private Instant signedOutAt;
+
 	/** For Hibernate. */
 	protected User() {
 	}
@@ -33,5 +37,9 @@ public class User {
 
 	public Instant getCreatedAt() {
 		return createdAt;
+	}
+
+	public Instant getSignedOutAt() {
+		return signedOutAt;
 	}
 }

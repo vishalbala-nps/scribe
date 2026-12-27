@@ -182,9 +182,9 @@ class FoldersTest extends ApiTest {
 
 	@Test
 	void aDeletedUserCannotCreateAFolder() throws Exception {
-		transaction.executeWithoutResult(status -> entities.remove(entities.find(User.class, anna.getId())));
-
-		create("Late", null).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("unauthorized"));
+		createWhileDeleted(anna, "/api/v1/folders", "{\"name\":\"Late\"}")
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("unauthorized"));
 	}
 
 	// Move

@@ -2,227 +2,179 @@ package app.scribe.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
-import static org.mockito.Mockito.doReturn;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import app.scribe.ApiTest;
 import com.google.firebase.ErrorCode;
 import com.google.firebase.auth.AuthErrorCode;
-import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
-import com.google.firebase.auth.FirebaseToken;
-import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.MediaType;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** Exchanging a Firebase token for one of ours. */
-@SpringBootTest
-@AutoConfigureMockMvc
-@ExtendWith(OutputCaptureExtension.class)
-class SignInTest {
+/** From a Firebase token to a Scribe user. */
+class SignInTest extends ApiTest {
 
-	@Autowired
-	private MockMvc mvc;
-
-	@Autowired
+	@MockitoSpyBean
 	private UserRepository users;
 
-	@Autowired
-	private JwtDecoder ourTokens;
-
-	/** The real library, except for the tokens that a test makes up. */
-	@MockitoSpyBean
-	private FirebaseAuth firebase;
-
-	/** Only Google can sign a good token, so Firebase's answer is made up here. */
-	private String firebaseToken(String person, boolean emailVerified) throws Exception {
-		FirebaseToken token = mock(FirebaseToken.class);
-		when(token.getUid()).thenReturn(person);
-		when(token.isEmailVerified()).thenReturn(emailVerified);
-		doReturn(token).when(firebase).verifyIdToken("firebase-token-of-" + person, true);
-		return "firebase-token-of-" + person;
+	private ResultActions me(String token) throws Exception {
+		return ask(token, HttpMethod.GET, "/api/v1/me", null);
 	}
 
-	private ResultActions exchange(String firebaseToken) throws Exception {
-		return mvc.perform(post("/api/v1/auth/exchange")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"firebaseToken\":\"" + firebaseToken + "\"}"));
+	private String token(String person) {
+		return token(person, Instant.now());
 	}
 
-	private String signIn(String person) throws Exception {
-		String answer = exchange(firebaseToken(person, true))
-				.andExpect(status().isOk())
-				.andReturn().getResponse().getContentAsString();
-		return JsonPath.read(answer, "$.token");
-	}
-
-	private String whoAmI(String token) throws Exception {
-		String answer = mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
-				.andExpect(status().isOk())
-				.andReturn().getResponse().getContentAsString();
-		return JsonPath.read(answer, "$.id");
+	private static FirebaseAuthException firebaseSays(AuthErrorCode reason) {
+		return new FirebaseAuthException(ErrorCode.UNKNOWN, "secret", null, null, reason);
 	}
 
 	@Test
-	void theFirstExchangeCreatesTheUserAndLaterOnesUseIt() throws Exception {
+	void theFirstRequestCreatesTheUserAndLaterOnesUseIt() throws Exception {
 		assertThat(users.existsById("anna")).isFalse();
 
-		assertThat(whoAmI(signIn("anna"))).isEqualTo("anna");
-		assertThat(users.existsById("anna")).isTrue();
-		assertThat(whoAmI(signIn("anna"))).isEqualTo("anna");
-	}
-
-	@Test
-	void twoPeopleAreTwoUsers() throws Exception {
-		assertThat(whoAmI(signIn("ben"))).isEqualTo("ben");
-		assertThat(whoAmI(signIn("carl"))).isEqualTo("carl");
-	}
-
-	@Test
-	void ourTokenIsValidForThirtyDaysAndHoldsOnlyTheId() throws Exception {
-		Instant before = Instant.now().minusSeconds(1);
-		String answer = exchange(firebaseToken("dora", true))
-				.andExpect(jsonPath("$.expiresInSeconds").value(2_592_000))
+		me(token("anna")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value("anna"))
 				.andExpect(header().doesNotExist("Set-Cookie"))
-				.andExpect(header().string("Cache-Control", containsString("no-store")))
-				.andReturn().getResponse().getContentAsString();
+				.andExpect(header().string("Cache-Control", containsString("no-store")));
+		assertThat(users.existsById("anna")).isTrue();
+		me(token("anna")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value("anna"));
+	}
 
-		Jwt token = ourTokens.decode(JsonPath.read(answer, "$.token"));
-		assertThat(Duration.between(token.getIssuedAt(), token.getExpiresAt())).isEqualTo(Duration.ofDays(30));
-		assertThat(token.getIssuedAt()).isBetween(before, Instant.now());
-		assertThat(token.getClaims()).containsOnlyKeys("sub", "iss", "iat", "exp");
-		assertThat(token.getSubject()).isEqualTo("dora");
+	/** Not only "/me": a new person can start with any address. */
+	@Test
+	void theVeryFirstRequestCanBeANote() throws Exception {
+		ask(token("ben"), HttpMethod.POST, "/api/v1/notes", "{\"title\":\"First\"}").andExpect(status().isCreated());
+
+		assertThat(users.existsById("ben")).isTrue();
 	}
 
 	@Test
-	void firstExchangesAtTheSameMomentCreateOneUser() throws Exception {
-		int requests = 4;
-		var threads = Executors.newFixedThreadPool(requests);
-		try {
-			for (int round = 0; round < 20; round++) {
-				String firebaseToken = firebaseToken("race-" + round, true);
-				var start = new CyclicBarrier(requests);
-				Callable<String> signInTogether = () -> {
-					start.await();
-					String answer = exchange(firebaseToken).andExpect(status().isOk())
-							.andReturn().getResponse().getContentAsString();
-					return whoAmI(JsonPath.read(answer, "$.token"));
-				};
-				Set<String> ids = new HashSet<>();
-				for (Future<String> id : threads.invokeAll(Collections.nCopies(requests, signInTogether))) {
-					ids.add(id.get());
-				}
-				assertThat(ids).hasSize(1);
-			}
+	void firstRequestsAtTheSameMomentCreateOneUser() throws Exception {
+		for (int round = 0; round < 20; round++) {
+			String token = token("race-" + round);
+
+			assertThat(together(() -> me(token), () -> me(token), () -> me(token), () -> me(token)))
+					.containsOnly(200);
 		}
-		finally {
-			threads.shutdownNow();
-		}
+	}
+
+	/** Each question to Firebase is a trip over the internet. */
+	@Test
+	void firebaseIsOnlyAskedAboutNewPeople() throws Exception {
+		String token = token("carl");
+		me(token).andExpect(status().isOk());
+		verify(firebase).verifyIdToken(token, true);
+
+		String later = token("carl");
+		me(later).andExpect(status().isOk());
+		verify(firebase, never()).verifyIdToken(later, true);
 	}
 
 	@Test
 	void anUnverifiedEmailIsForbiddenAndCreatesNoUser() throws Exception {
-		exchange(firebaseToken("unverified", false))
-				.andExpect(status().isForbidden())
-				.andExpect(jsonPath("$.status").value(403))
-				.andExpect(jsonPath("$.code").value("email_not_verified"));
+		String token = token("unverified", Map.of("email_verified", false, "auth_time", Instant.now().getEpochSecond()));
+
+		for (String address : new String[] {"/api/v1/me", "/api/v1/notes", "/api/v1/export"}) {
+			ask(token, HttpMethod.GET, address, null)
+					.andExpect(status().isForbidden())
+					.andExpect(jsonPath("$.status").value(403))
+					.andExpect(jsonPath("$.code").value("email_not_verified"));
+		}
 
 		assertThat(users.existsById("unverified")).isFalse();
 	}
 
+	/** Without it, nobody can tell if the sign-in is older than the last sign-out. */
+	@Test
+	void aTokenThatDoesNotSayWhenThePersonSignedInIsRefused() throws Exception {
+		me(token("no-time", Map.of("email_verified", true))).andExpect(status().isUnauthorized());
+
+		assertThat(users.existsById("no-time")).isFalse();
+	}
+
 	/** These go to the real Firebase library, which refuses them. */
 	@ParameterizedTest
-	@ValueSource(strings = {"nonsense", "expired", "other-project", "not-signed", "one-of-ours"})
-	void aBadFirebaseTokenIsRefusedAndNotLogged(String kind, CapturedOutput output) throws Exception {
-		String token = switch (kind) {
-			case "nonsense" -> "nonsense-token";
-			case "one-of-ours" -> signIn("emma");
-			default -> unsignedFirebaseToken(kind);
-		};
+	@ValueSource(strings = {"nonsense", "expired", "other-project", "not-signed"})
+	void aBadTokenIsRefusedAndNeverRepeated(String kind, CapturedOutput output) throws Exception {
+		String token = kind.equals("nonsense") ? "nonsense-token" : unsignedToken(kind);
 
-		exchange(token)
+		String answer = me(token)
 				.andExpect(status().isUnauthorized())
-				.andExpect(jsonPath("$.code").value("unauthorized"));
+				.andExpect(jsonPath("$.code").value("unauthorized"))
+				.andExpect(jsonPath("$.detail").doesNotExist())
+				.andReturn().getResponse().getContentAsString();
 
 		assertThat(users.existsById("bad")).isFalse();
+		assertThat(answer).doesNotContain(token);
 		assertThat(output).doesNotContain(token);
 	}
 
-	/** The token itself is still good, but Firebase no longer wants this person. */
-	@ParameterizedTest
-	@EnumSource(names = {"USER_NOT_FOUND", "USER_DISABLED", "REVOKED_ID_TOKEN"})
-	void whoeverFirebaseNoLongerAcceptsIsRefused(AuthErrorCode reason) throws Exception {
-		doThrow(new FirebaseAuthException(ErrorCode.NOT_FOUND, "secret", null, null, reason))
-				.when(firebase).verifyIdToken("gone", true);
-
-		exchange("gone")
-				.andExpect(status().isUnauthorized())
-				.andExpect(jsonPath("$.code").value("unauthorized"));
-	}
-
-	private static String unsignedFirebaseToken(String kind) {
+	private static String unsignedToken(String kind) {
 		String project = kind.equals("other-project") ? "other-project" : "scribe-test";
 		long now = Instant.now().getEpochSecond();
 		long expires = kind.equals("expired") ? now - 3600 : now + 3600;
 		String algorithm = kind.equals("not-signed") ? "none" : "RS256";
 		return encode("""
 				{"alg":"%s","kid":"test"}""".formatted(algorithm)) + "." + encode("""
-				{"iss":"https://securetoken.google.com/%s","aud":"%s","sub":"bad","iat":%d,"exp":%d}"""
-				.formatted(project, project, now - 7200, expires)) + "." + encode("signature");
+				{"iss":"https://securetoken.google.com/%s","aud":"%s","sub":"bad","email_verified":true,\
+				"auth_time":%d,"iat":%d,"exp":%d}""".formatted(project, project, now - 7200, now - 7200, expires))
+				+ "." + encode("signature");
 	}
 
 	private static String encode(String text) {
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
 	}
 
+	/** The token itself is still good, but Firebase no longer wants this person. */
 	@ParameterizedTest
-	@ValueSource(strings = {"{}", "{\"firebaseToken\":null}", "{\"firebaseToken\":\" \"}", "", "null"})
-	void aRequestWithoutATokenIsABadRequest(String body) throws Exception {
-		mvc.perform(post("/api/v1/auth/exchange").contentType(MediaType.APPLICATION_JSON).content(body))
-				.andExpect(status().isBadRequest())
-				.andExpect(jsonPath("$.code").value("bad_request"));
+	@EnumSource(names = {"USER_NOT_FOUND", "USER_DISABLED", "REVOKED_ID_TOKEN"})
+	void whoeverFirebaseNoLongerAcceptsDoesNotBecomeAUser(AuthErrorCode reason) throws Exception {
+		String token = token("gone");
+		doThrow(firebaseSays(reason)).when(firebase).verifyIdToken(token, true);
+
+		me(token).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("unauthorized"));
+
+		assertThat(users.existsById("gone")).isFalse();
 	}
 
+	/** A 401 would sign people out although nothing is wrong with their token. */
 	@Test
-	void ifGooglesKeysCannotBeReachedItIsOurError(CapturedOutput output) throws Exception {
-		doThrow(new FirebaseAuthException(ErrorCode.UNKNOWN, "secret", null, null,
-				AuthErrorCode.CERTIFICATE_FETCH_FAILED)).when(firebase).verifyIdToken("no-keys", true);
+	void ifGoogleCannotBeReachedItIsOurError(CapturedOutput output) throws Exception {
+		doThrow(firebaseSays(AuthErrorCode.CERTIFICATE_FETCH_FAILED))
+				.when(firebase).verifyIdToken(eq("no-keys"), anyBoolean());
 
-		exchange("no-keys")
-				.andExpect(status().isInternalServerError())
+		me("no-keys").andExpect(status().isInternalServerError())
 				.andExpect(jsonPath("$.code").value("internal_error"));
 
 		assertThat(output).contains("A request failed").doesNotContain("secret", "no-keys");
+	}
+
+	@Test
+	void ifTheDatabaseCannotBeReachedItIsOurError(CapturedOutput output) throws Exception {
+		String token = token("dora");
+		doThrow(new DataAccessResourceFailureException("secret")).when(users).findById(any());
+
+		me(token).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("internal_error"));
+
+		assertThat(output).contains("A request failed").doesNotContain("secret", token);
 	}
 }

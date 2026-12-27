@@ -16,15 +16,6 @@
         "required" : [ "code", "status", "title" ],
         "type" : "object"
       },
-      "ExchangeRequest" : {
-        "properties" : {
-          "firebaseToken" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "firebaseToken" ],
-        "type" : "object"
-      },
       "FolderList" : {
         "properties" : {
           "folders" : {
@@ -218,23 +209,11 @@
         },
         "required" : [ "createdAt", "folderId", "id", "pinned", "preview", "title", "updatedAt" ],
         "type" : "object"
-      },
-      "Token" : {
-        "properties" : {
-          "expiresInSeconds" : {
-            "format" : "int64",
-            "type" : "integer"
-          },
-          "token" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "expiresInSeconds", "token" ],
-        "type" : "object"
       }
     },
     "securitySchemes" : {
       "token" : {
+        "description" : "The Firebase token of a person with a confirmed email. It is valid for one hour. To get one by hand, sign in on the page in server/auth-test and press Copy.",
         "scheme" : "bearer",
         "type" : "http"
       }
@@ -266,28 +245,12 @@
         "tags" : [ "account" ]
       }
     },
-    "/api/v1/auth/exchange" : {
+    "/api/v1/account/sign-out-everywhere" : {
       "post" : {
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/ExchangeRequest"
-              }
-            }
-          },
-          "required" : true
-        },
+        "description" : "Signs this person out on all devices, also on the one that asks. All tokens from before are refused from now on.",
         "responses" : {
-          "200" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/Token"
-                }
-              }
-            },
-            "description" : "OK"
+          "204" : {
+            "description" : "No Content"
           },
           "default" : {
             "content" : {
@@ -300,7 +263,6 @@
             "description" : "An error"
           }
         },
-        "security" : [ ],
         "tags" : [ "account" ]
       }
     },
