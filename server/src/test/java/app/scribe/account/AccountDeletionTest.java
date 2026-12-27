@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import app.scribe.ApiTest;
 import app.scribe.folders.Folder;
 import app.scribe.notes.Note;
 import com.google.firebase.ErrorCode;
@@ -27,6 +28,7 @@ import com.google.firebase.auth.FirebaseToken;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -190,6 +192,26 @@ class AccountDeletionTest {
 		doThrow(firebaseSays(AuthErrorCode.USER_NOT_FOUND)).when(firebase).deleteUser("delete-finn");
 		deleteAccount(finn).andExpect(status().isNoContent());
 		assertHasNothing(finn);
+	}
+
+	@Test
+	void whatIsCreatedAtTheSameMomentIsDeletedToo() throws Exception {
+		for (int round = 0; round < 50; round++) {
+			Person ida = personWithNotes("delete-ida-" + round);
+
+			List<Integer> answers = ApiTest.together(() -> deleteAccount(ida),
+					() -> create(ida, "/api/v1/notes", "{}"),
+					() -> create(ida, "/api/v1/folders", "{\"name\":\"Late\"}"));
+
+			assertThat(answers.get(0)).isEqualTo(204);
+			assertThat(answers.subList(1, 3)).allMatch(status -> status == 201 || status == 401);
+			assertHasNothing(ida);
+		}
+	}
+
+	private ResultActions create(Person person, String address, String body) throws Exception {
+		return mvc.perform(post(address).header("Authorization", "Bearer " + person.token())
+				.contentType(MediaType.APPLICATION_JSON).content(body));
 	}
 
 	@Test

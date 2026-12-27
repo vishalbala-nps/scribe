@@ -5,7 +5,12 @@ import app.scribe.folders.Folder;
 import app.scribe.notes.Note;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -53,7 +58,11 @@ public abstract class ApiTest {
 	}
 
 	protected Folder newFolder(User owner, String name) {
-		return save(new Folder(owner.getId(), null, name, NOW));
+		return newFolder(owner, null, name);
+	}
+
+	protected Folder newFolder(User owner, UUID parentId, String name) {
+		return save(new Folder(owner.getId(), parentId, name, NOW));
 	}
 
 	protected Note newNote(User owner, UUID folderId, String title, Instant time) {
@@ -63,6 +72,30 @@ public abstract class ApiTest {
 	/** The note as it is in the database, or null. */
 	protected Note stored(UUID id) {
 		return transaction.execute(status -> entities.find(Note.class, id));
+	}
+
+	/** Sends requests at the same moment. Gives the status of each answer, in the same order. */
+	@SafeVarargs
+	public static List<Integer> together(Callable<ResultActions>... requests) throws Exception {
+		var threads = Executors.newFixedThreadPool(requests.length);
+		try {
+			var start = new CyclicBarrier(requests.length);
+			List<Callable<Integer>> waiting = new ArrayList<>();
+			for (var request : requests) {
+				waiting.add(() -> {
+					start.await();
+					return request.call().andReturn().getResponse().getStatus();
+				});
+			}
+			List<Integer> statuses = new ArrayList<>();
+			for (var answer : threads.invokeAll(waiting)) {
+				statuses.add(answer.get());
+			}
+			return statuses;
+		}
+		finally {
+			threads.shutdownNow();
+		}
 	}
 
 	/** Sends a request as this person. Without a body if it is null. */

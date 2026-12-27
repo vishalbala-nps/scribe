@@ -1,5 +1,6 @@
 package app.scribe.notes;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
@@ -35,10 +36,25 @@ public interface NoteRepository extends Repository<Note, UUID> {
 			""")
 	Slice<NoteSummary> page(String userId, UUID folderId, Boolean pinned, Pageable page);
 
+	/** Folders without notes are missing here. */
+	@Query("""
+			select new app.scribe.notes.FolderCount(n.folderId, count(n))
+			from Note n
+			where n.ownerId = :userId
+			group by n.folderId
+			""")
+	List<FolderCount> countPerFolder(String userId);
+
+	long countByOwnerIdAndFolderId(String ownerId, UUID folderId);
+
 	/** Gives the number of deleted notes: 1, or 0 if this user has no such note. */
 	@Modifying
 	@Query("delete from Note n where n.id = :id and n.ownerId = :userId")
 	int delete(UUID id, String userId);
+
+	@Modifying
+	@Query("delete from Note n where n.folderId = :folderId and n.ownerId = :userId")
+	void deleteAllIn(UUID folderId, String userId);
 
 	@Modifying
 	@Query("delete from Note n where n.ownerId = :userId")

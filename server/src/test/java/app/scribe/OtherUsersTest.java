@@ -27,11 +27,14 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 class OtherUsersTest extends ApiTest {
 
 	/** Every address with an ID, and a body that would work for the owner. */
-	private static final Map<String, String> NOTE_ADDRESSES = Map.of(
+	private static final Map<String, String> ADDRESSES = Map.of(
 			"GET /api/v1/notes/{id}", "",
 			"PATCH /api/v1/notes/{id}", "{\"title\":\"Stolen\",\"content\":\"Stolen\",\"pinned\":true}",
 			"PUT /api/v1/notes/{id}/folder", "{\"folderId\":null}",
-			"DELETE /api/v1/notes/{id}", "");
+			"DELETE /api/v1/notes/{id}", "",
+			"PATCH /api/v1/folders/{id}", "{\"name\":\"Stolen\"}",
+			"PUT /api/v1/folders/{id}/parent", "{\"parentId\":null}",
+			"DELETE /api/v1/folders/{id}", "");
 
 	@Autowired
 	@Qualifier("requestMappingHandlerMapping")
@@ -46,36 +49,41 @@ class OtherUsersTest extends ApiTest {
 				.forEach(pattern -> address.getMethodsCondition().getMethods()
 						.forEach(method -> addresses.add(method + " " + pattern))));
 
-		assertThat(addresses).isEqualTo(new TreeSet<>(NOTE_ADDRESSES.keySet()));
+		assertThat(addresses).isEqualTo(new TreeSet<>(ADDRESSES.keySet()));
 	}
 
 	@Test
-	void anotherUsersNoteLooksLikeOneThatDoesNotExist() throws Exception {
+	void whatBelongsToSomebodyElseLooksLikeItDoesNotExist() throws Exception {
 		User anna = newUser();
 		User ben = newUser();
-		Note note = newNote(anna, newFolder(anna, "Work").getId(), "Private", NOW);
+		Folder folder = newFolder(anna, newFolder(anna, "Work").getId(), "Private");
+		Note note = newNote(anna, folder.getId(), "Private", NOW);
 
-		for (var address : NOTE_ADDRESSES.entrySet()) {
+		for (var address : ADDRESSES.entrySet()) {
 			String[] parts = address.getKey().split(" ");
 			HttpMethod method = HttpMethod.valueOf(parts[0]);
 			String body = address.getValue().isEmpty() ? null : address.getValue();
+			UUID annas = parts[1].contains("/folders/") ? folder.getId() : note.getId();
 
 			String missing = ask(ben, method, parts[1].replace("{id}", UUID.randomUUID().toString()), body)
 					.andExpect(status().isNotFound())
 					.andExpect(jsonPath("$.code").value("not_found"))
 					.andReturn().getResponse().getContentAsString();
-			ask(ben, method, parts[1].replace("{id}", note.getId().toString()), body)
+			ask(ben, method, parts[1].replace("{id}", annas.toString()), body)
 					.andExpect(status().isNotFound())
 					.andExpect(content().string(missing));
 		}
 
 		assertThat(stored(note.getId())).usingRecursiveComparison().ignoringFields("owner", "folder").isEqualTo(note);
+		Folder stored = transaction.execute(status -> entities.find(Folder.class, folder.getId()));
+		assertThat(stored).usingRecursiveComparison().ignoringFields("owner", "parent").isEqualTo(folder);
 	}
 
 	@Test
 	void nothingCanBePutIntoAnotherUsersFolder() throws Exception {
 		User ben = newUser();
 		Note bensNote = newNote(ben, null, "Mine", NOW);
+		Folder bensFolder = newFolder(ben, "Mine");
 		Folder annasFolder = newFolder(newUser(), "Private");
 
 		for (UUID folder : new UUID[] {annasFolder.getId(), UUID.randomUUID()}) {
@@ -84,14 +92,22 @@ class OtherUsersTest extends ApiTest {
 					.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("not_found"));
 			ask(ben, HttpMethod.PUT, "/api/v1/notes/" + bensNote.getId() + "/folder", body)
 					.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("not_found"));
+			ask(ben, HttpMethod.POST, "/api/v1/folders", "{\"name\":\"Mine too\",\"parentId\":\"" + folder + "\"}")
+					.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("not_found"));
+			ask(ben, HttpMethod.PUT, "/api/v1/folders/" + bensFolder.getId() + "/parent",
+					"{\"parentId\":\"" + folder + "\"}")
+					.andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("not_found"));
 		}
 
 		assertThat(stored(bensNote.getId()).getFolderId()).isNull();
 		ask(ben, HttpMethod.GET, "/api/v1/notes", null).andExpect(jsonPath("$.items.length()").value(1));
+		ask(ben, HttpMethod.GET, "/api/v1/folders", null)
+				.andExpect(jsonPath("$.folders.length()").value(1))
+				.andExpect(jsonPath("$.folders[0].parentId").isEmpty());
 	}
 
 	@Test
-	void theListNeverShowsAnotherUsersNotes() throws Exception {
+	void theListsNeverShowWhatBelongsToSomebodyElse() throws Exception {
 		User anna = newUser();
 		User ben = newUser();
 		Folder annasFolder = newFolder(anna, "Private");
@@ -105,6 +121,9 @@ class OtherUsersTest extends ApiTest {
 		ask(ben, HttpMethod.GET, "/api/v1/notes?folderId=" + annasFolder.getId(), null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items.length()").value(0));
+		ask(ben, HttpMethod.GET, "/api/v1/folders?userId=" + anna.getId(), null)
+				.andExpect(status().isOk())
+				.andExpect(content().json("{\"folders\":[],\"noteCount\":1}"));
 	}
 
 	/** A query without the user would reach everybody's data. "save" gets the owner in the note. */

@@ -34,6 +34,7 @@ class AccountDeletion {
 
 		// All or nothing: an error undoes the earlier steps.
 		transaction.executeWithoutResult(status -> {
+			users.lock(userId); // Nobody can add a note or a folder from here on.
 			notes.deleteAllOf(userId);
 			folders.unlinkAllOf(userId);
 			folders.deleteAllOf(userId);

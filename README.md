@@ -30,6 +30,7 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 * `web/` — the website. Run all `npm` commands here.
 * `server/` — the start of the new API, in Java 17 with Spring Boot. So far it signs people in and stores their notes, and the website does not use it yet: `POST /api/v1/auth/exchange` takes a Firebase token and gives one of our own, which is valid for 30 days. `GET /api/v1/me` shows the ID of the user, and `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
   The notes are at `/api/v1/notes`: list (`page`, `limit`, `folderId`, `pinned`), create, open, change, move to a folder and delete.
+  The folders are at `/api/v1/folders`: list with the number of notes, create, rename, move into another folder and delete with everything inside.
   Its data is in an H2 file in `server/data/`. To use another database, set `SCRIBE_DB_URL`, `SCRIBE_DB_USER` and `SCRIBE_DB_PASSWORD`, and add its driver to `pom.xml`.
   Its keys are in `server/keys/`, which Git ignores. `./start.sh` passes them on as environment variables. The tests need neither.
   * `firebase.json` (`GOOGLE_APPLICATION_CREDENTIALS`): the key file of a Firebase project, from Project settings → Service accounts → Generate new private key.

@@ -78,6 +78,15 @@ public class Folder {
 		this.updatedAt = now;
 	}
 
+	void rename(String name, Instant now) {
+		this.name = name;
+		this.updatedAt = now;
+	}
+
+	void setParentId(UUID parentId) {
+		this.parentId = parentId;
+	}
+
 	public UUID getId() {
 		return id;
 	}

@@ -1,7 +1,6 @@
 package app.scribe.notes;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.doReturn;
 import static org.springframework.http.HttpMethod.DELETE;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.PATCH;
@@ -14,30 +13,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import app.scribe.ApiTest;
 import app.scribe.account.User;
 import app.scribe.folders.Folder;
-import app.scribe.folders.FolderRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.json.JsonMapper;
 
 class NotesTest extends ApiTest {
 
 	private static final String NOTES = "/api/v1/notes";
-
-	@MockitoSpyBean
-	private FolderRepository folders;
 
 	private User anna;
 
@@ -201,27 +192,15 @@ class NotesTest extends ApiTest {
 
 	@Test
 	void twoChangesAtTheSameMomentAreBothKept() throws Exception {
-		var threads = Executors.newFixedThreadPool(2);
-		try {
-			for (int round = 0; round < 30; round++) {
-				Note note = newNote(anna, null, "Race", NOW);
-				var start = new CyclicBarrier(2);
-				List<Callable<Integer>> changes = new ArrayList<>();
-				for (String body : new String[] {"{\"pinned\":true}", "{\"content\":\"typed\"}"}) {
-					changes.add(() -> {
-						start.await();
-						return ask(anna, PATCH, NOTES + "/" + note.getId(), body).andReturn().getResponse().getStatus();
-					});
-				}
-				for (var answer : threads.invokeAll(changes)) {
-					assertThat(answer.get()).isEqualTo(200);
-				}
-				assertThat(stored(note.getId()).isPinned()).isTrue();
-				assertThat(stored(note.getId()).getContent()).isEqualTo("typed");
-			}
-		}
-		finally {
-			threads.shutdownNow();
+		for (int round = 0; round < 30; round++) {
+			Note note = newNote(anna, null, "Race", NOW);
+			String address = NOTES + "/" + note.getId();
+
+			assertThat(together(() -> ask(anna, PATCH, address, "{\"pinned\":true}"),
+					() -> ask(anna, PATCH, address, "{\"content\":\"typed\"}"))).containsExactly(200, 200);
+
+			assertThat(stored(note.getId()).isPinned()).isTrue();
+			assertThat(stored(note.getId()).getContent()).isEqualTo("typed");
 		}
 	}
 
@@ -243,17 +222,6 @@ class NotesTest extends ApiTest {
 		ask(anna, PUT, address, "{\"folderId\":null}")
 				.andExpect(status().isOk()).andExpect(jsonPath("$.folderId").isEmpty());
 		assertThat(stored(note.getId()).getFolderId()).isNull();
-	}
-
-	@Test
-	void aFolderThatDisappearsDuringTheMoveIsNotFound() throws Exception {
-		Note note = newNote(anna, null, "Moving", NOW);
-		UUID gone = UUID.randomUUID();
-		// It was still there when the API looked.
-		doReturn(true).when(folders).existsByIdAndOwnerId(gone, anna.getId());
-
-		ask(anna, PUT, NOTES + "/" + note.getId() + "/folder", "{\"folderId\":\"" + gone + "\"}")
-				.andExpect(status().isNotFound());
 	}
 
 	@Test

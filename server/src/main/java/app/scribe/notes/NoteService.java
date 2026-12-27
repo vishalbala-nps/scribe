@@ -1,5 +1,6 @@
 package app.scribe.notes;
 
+import app.scribe.account.UserRepository;
 import app.scribe.common.ApiException;
 import app.scribe.folders.FolderRepository;
 import java.nio.charset.StandardCharsets;
@@ -9,7 +10,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.dao.ConcurrencyFailureException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
 import org.springframework.http.HttpStatus;
@@ -29,11 +29,14 @@ class NoteService {
 
 	private final NoteRepository notes;
 	private final FolderRepository folders;
+	private final UserRepository users;
 	private final TransactionTemplate transaction;
 
-	NoteService(NoteRepository notes, FolderRepository folders, TransactionTemplate transaction) {
+	NoteService(NoteRepository notes, FolderRepository folders, UserRepository users,
+			TransactionTemplate transaction) {
 		this.notes = notes;
 		this.folders = folders;
+		this.users = users;
 		this.transaction = transaction;
 	}
 
@@ -54,14 +57,10 @@ class NoteService {
 
 	FullNote create(String userId, String title, String content, UUID folderId) {
 		checkLimits(title, content);
-		checkFolder(userId, folderId);
-		try {
+		return transaction.execute(status -> {
+			lockAndCheckFolder(userId, folderId);
 			return FullNote.of(notes.save(new Note(userId, folderId, title, content, now())));
-		}
-		catch (DataIntegrityViolationException error) {
-			// The database refuses a note without an owner: the account was deleted.
-			throw new ApiException(HttpStatus.UNAUTHORIZED, "unauthorized");
-		}
+		});
 	}
 
 	/** Leaves everything as it is that is null. */
@@ -78,14 +77,10 @@ class NoteService {
 
 	/** Takes the note out of its folder if "folderId" is null. */
 	NoteSummary move(String userId, UUID id, UUID folderId) {
-		checkFolder(userId, folderId);
-		try {
-			return change(userId, id, note -> note.setFolderId(folderId));
-		}
-		catch (DataIntegrityViolationException error) {
-			// The folder was deleted after the check.
-			throw notFound();
-		}
+		return change(userId, id, note -> {
+			lockAndCheckFolder(userId, folderId);
+			note.setFolderId(folderId);
+		});
 	}
 
 	@Transactional
@@ -124,7 +119,13 @@ class NoteService {
 		}
 	}
 
-	private void checkFolder(String userId, UUID folderId) {
+	/**
+	 * Waits until no folder of this person is being changed. After that, the folder
+	 * cannot be deleted before the note is saved. Changing a text needs no lock.
+	 */
+	private void lockAndCheckFolder(String userId, UUID folderId) {
+		// Without a user, the account was deleted, but its token is still valid.
+		users.lock(userId).orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "unauthorized"));
 		if (folderId != null && !folders.existsByIdAndOwnerId(folderId, userId)) {
 			throw notFound();
 		}
