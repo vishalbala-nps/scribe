@@ -5,8 +5,6 @@ import app.scribe.notes.NoteRepository;
 import com.google.firebase.auth.AuthErrorCode;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseAuthException;
-import java.util.Optional;
-import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -30,14 +28,9 @@ class AccountDeletion {
 	}
 
 	/** If this fails halfway, the same request can be sent again. */
-	void delete(UUID userId) {
-		Optional<User> user = users.findById(userId);
-		if (user.isEmpty()) {
-			return; // Already deleted.
-		}
-		// Firebase comes first. Once our row is gone, we no longer know whom to
-		// delete there.
-		deleteAtFirebase(user.get().getAuthId());
+	void delete(String userId) {
+		// Firebase comes first. If it fails, nothing is deleted here either.
+		deleteAtFirebase(userId);
 
 		// All or nothing: an error undoes the earlier steps.
 		transaction.executeWithoutResult(status -> {
@@ -48,9 +41,9 @@ class AccountDeletion {
 		});
 	}
 
-	private void deleteAtFirebase(String authId) {
+	private void deleteAtFirebase(String userId) {
 		try {
-			firebase.deleteUser(authId);
+			firebase.deleteUser(userId);
 		}
 		catch (FirebaseAuthException error) {
 			// Already gone there, for example because an earlier try stopped halfway.

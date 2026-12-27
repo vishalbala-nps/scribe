@@ -40,7 +40,7 @@ class NoteService {
 	record NotePage(List<NoteSummary> items, boolean hasMore) {
 	}
 
-	NotePage list(UUID userId, UUID folderId, Boolean pinned, int page, int limit) {
+	NotePage list(String userId, UUID folderId, Boolean pinned, int page, int limit) {
 		if (page < 0 || page > MAX_PAGE || limit < 1 || limit > MAX_LIMIT) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "bad_request");
 		}
@@ -48,11 +48,11 @@ class NoteService {
 		return new NotePage(found.getContent(), found.hasNext());
 	}
 
-	FullNote open(UUID userId, UUID id) {
+	FullNote open(String userId, UUID id) {
 		return notes.findByIdAndOwnerId(id, userId).map(FullNote::of).orElseThrow(NoteService::notFound);
 	}
 
-	FullNote create(UUID userId, String title, String content, UUID folderId) {
+	FullNote create(String userId, String title, String content, UUID folderId) {
 		checkLimits(title, content);
 		checkFolder(userId, folderId);
 		try {
@@ -65,7 +65,7 @@ class NoteService {
 	}
 
 	/** Leaves everything as it is that is null. */
-	NoteSummary change(UUID userId, UUID id, String title, String content, Boolean pinned) {
+	NoteSummary change(String userId, UUID id, String title, String content, Boolean pinned) {
 		checkLimits(title, content);
 		return change(userId, id, note -> {
 			note.changeText(title == null ? note.getTitle() : title,
@@ -77,7 +77,7 @@ class NoteService {
 	}
 
 	/** Takes the note out of its folder if "folderId" is null. */
-	NoteSummary move(UUID userId, UUID id, UUID folderId) {
+	NoteSummary move(String userId, UUID id, UUID folderId) {
 		checkFolder(userId, folderId);
 		try {
 			return change(userId, id, note -> note.setFolderId(folderId));
@@ -89,13 +89,13 @@ class NoteService {
 	}
 
 	@Transactional
-	void delete(UUID userId, UUID id) {
+	void delete(String userId, UUID id) {
 		if (notes.delete(id, userId) == 0) {
 			throw notFound();
 		}
 	}
 
-	private NoteSummary change(UUID userId, UUID id, Consumer<Note> change) {
+	private NoteSummary change(String userId, UUID id, Consumer<Note> change) {
 		try {
 			return changeOnce(userId, id, change);
 		}
@@ -106,7 +106,7 @@ class NoteService {
 		}
 	}
 
-	private NoteSummary changeOnce(UUID userId, UUID id, Consumer<Note> change) {
+	private NoteSummary changeOnce(String userId, UUID id, Consumer<Note> change) {
 		return transaction.execute(status -> {
 			Note note = notes.findByIdAndOwnerId(id, userId).orElseThrow(NoteService::notFound);
 			change.accept(note);
@@ -124,7 +124,7 @@ class NoteService {
 		}
 	}
 
-	private void checkFolder(UUID userId, UUID folderId) {
+	private void checkFolder(String userId, UUID folderId) {
 		if (folderId != null && !folders.existsByIdAndOwnerId(folderId, userId)) {
 			throw notFound();
 		}

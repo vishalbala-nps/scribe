@@ -8,7 +8,7 @@ import org.springframework.data.repository.Repository;
 /** Every method asks for the user, so it can never reach somebody else's folders. */
 public interface FolderRepository extends Repository<Folder, UUID> {
 
-	boolean existsByIdAndOwnerId(UUID id, UUID ownerId);
+	boolean existsByIdAndOwnerId(UUID id, String ownerId);
 
 	/**
 	 * Takes the folders out of each other. Needed before "deleteAllOf", because some
@@ -16,9 +16,9 @@ public interface FolderRepository extends Repository<Folder, UUID> {
 	 */
 	@Modifying
 	@Query("update Folder f set f.parentId = null where f.ownerId = :userId")
-	void unlinkAllOf(UUID userId);
+	void unlinkAllOf(String userId);
 
 	@Modifying
 	@Query("delete from Folder f where f.ownerId = :userId")
-	void deleteAllOf(UUID userId);
+	void deleteAllOf(String userId);
 }

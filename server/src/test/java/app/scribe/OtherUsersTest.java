@@ -115,7 +115,7 @@ class OtherUsersTest extends ApiTest {
 				.filter(method -> !method.getName().equals("save")).toArray(Method[]::new);
 
 		assertThat(queries).isNotEmpty().allSatisfy(method -> assertThat(method.getParameters())
-				.anyMatch(parameter -> parameter.getType() == UUID.class
+				.anyMatch(parameter -> parameter.getType() == String.class
 						&& (parameter.getName().equals("userId") || parameter.getName().equals("ownerId"))));
 	}
 }

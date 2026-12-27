@@ -67,7 +67,7 @@ public abstract class ApiTest {
 
 	/** Sends a request as this person. Without a body if it is null. */
 	protected ResultActions ask(User person, HttpMethod method, String address, String body) throws Exception {
-		var claims = JwtClaimsSet.builder().subject(person.getId().toString()).issuer("scribe")
+		var claims = JwtClaimsSet.builder().subject(person.getId()).issuer("scribe")
 				.issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(600)).build();
 		String token = tokens.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
 				.getTokenValue();

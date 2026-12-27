@@ -39,7 +39,7 @@ class NoteController {
 	}
 
 	@GetMapping
-	NotePage list(@AuthenticationPrincipal UUID userId,
+	NotePage list(@AuthenticationPrincipal String userId,
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "50") int limit,
 			@RequestParam(required = false) UUID folderId,
@@ -49,29 +49,29 @@ class NoteController {
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
-	FullNote create(@AuthenticationPrincipal UUID userId, @RequestBody NewNote note) {
+	FullNote create(@AuthenticationPrincipal String userId, @RequestBody NewNote note) {
 		return notes.create(userId, note.title(), note.content(), note.folderId());
 	}
 
 	@GetMapping("/{id}")
-	FullNote open(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
+	FullNote open(@AuthenticationPrincipal String userId, @PathVariable UUID id) {
 		return notes.open(userId, id);
 	}
 
 	@PatchMapping("/{id}")
-	NoteSummary change(@AuthenticationPrincipal UUID userId, @PathVariable UUID id, @RequestBody NoteChange change) {
+	NoteSummary change(@AuthenticationPrincipal String userId, @PathVariable UUID id, @RequestBody NoteChange change) {
 		return notes.change(userId, id, change.title(), change.content(), change.pinned());
 	}
 
 	/** Its own address, because in a change "no folder" and "not mentioned" look the same. */
 	@PutMapping("/{id}/folder")
-	NoteSummary move(@AuthenticationPrincipal UUID userId, @PathVariable UUID id, @RequestBody Move move) {
+	NoteSummary move(@AuthenticationPrincipal String userId, @PathVariable UUID id, @RequestBody Move move) {
 		return notes.move(userId, id, move.folderId());
 	}
 
 	@DeleteMapping("/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void delete(@AuthenticationPrincipal UUID userId, @PathVariable UUID id) {
+	void delete(@AuthenticationPrincipal String userId, @PathVariable UUID id) {
 		notes.delete(userId, id);
 	}
 }

@@ -64,7 +64,7 @@ class AccountDeletionTest {
 	@MockitoSpyBean
 	private FirebaseAuth firebase;
 
-	private record Person(UUID id, String token) {
+	private record Person(String id, String token) {
 	}
 
 	/** Signs a person in, and gives them three nested folders and four notes. */
@@ -77,14 +77,13 @@ class AccountDeletionTest {
 		String ours = JsonPath.read(exchange("firebase-" + name)
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.token");
 
-		User user = users.findByAuthId(name).orElseThrow();
-		save(new Note(user.getId(), null, "No folder", "", NOW));
+		save(new Note(name, null, "No folder", "", NOW));
 		UUID folder = null;
 		for (String title : new String[] {"Travel", "2026", "Japan"}) {
-			folder = save(new Folder(user.getId(), folder, title, NOW)).getId();
-			save(new Note(user.getId(), folder, "In " + title, "text", NOW));
+			folder = save(new Folder(name, folder, title, NOW)).getId();
+			save(new Note(name, folder, "In " + title, "text", NOW));
 		}
-		return new Person(user.getId(), ours);
+		return new Person(name, ours);
 	}
 
 	private <T> T save(T entity) {
@@ -150,7 +149,7 @@ class AccountDeletionTest {
 
 		me(carl).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("unauthorized"));
 		exchange("firebase-delete-carl").andExpect(status().isUnauthorized());
-		assertThat(users.findByAuthId("delete-carl")).isEmpty();
+		assertThat(users.existsById("delete-carl")).isFalse();
 
 		// Asking again when everything is gone is not an error.
 		deleteAccount(carl).andExpect(status().isNoContent());

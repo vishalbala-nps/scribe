@@ -17,7 +17,7 @@ public interface NoteRepository extends Repository<Note, UUID> {
 
 	Note save(Note note);
 
-	Optional<Note> findByIdAndOwnerId(UUID id, UUID ownerId);
+	Optional<Note> findByIdAndOwnerId(UUID id, String ownerId);
 
 	/**
 	 * Reads only the start of each text. A filter that is null is ignored.
@@ -33,14 +33,14 @@ public interface NoteRepository extends Repository<Note, UUID> {
 				and (:pinned is null or n.pinned = :pinned)
 			order by n.updatedAt desc, n.id desc
 			""")
-	Slice<NoteSummary> page(UUID userId, UUID folderId, Boolean pinned, Pageable page);
+	Slice<NoteSummary> page(String userId, UUID folderId, Boolean pinned, Pageable page);
 
 	/** Gives the number of deleted notes: 1, or 0 if this user has no such note. */
 	@Modifying
 	@Query("delete from Note n where n.id = :id and n.ownerId = :userId")
-	int delete(UUID id, UUID userId);
+	int delete(UUID id, String userId);
 
 	@Modifying
 	@Query("delete from Note n where n.ownerId = :userId")
-	void deleteAllOf(UUID userId);
+	void deleteAllOf(String userId);
 }

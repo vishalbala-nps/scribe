@@ -55,7 +55,11 @@ class SignIn {
 		if (!person.isEmailVerified()) {
 			throw new ApiException(HttpStatus.FORBIDDEN, "email_not_verified");
 		}
-		return createToken(findOrCreate(person.getUid()));
+		String userId = person.getUid();
+		if (!users.existsById(userId)) {
+			create(userId);
+		}
+		return createToken(userId);
 	}
 
 	private FirebaseToken check(String firebaseToken) {
@@ -74,26 +78,24 @@ class SignIn {
 		}
 	}
 
-	private User findOrCreate(String authId) {
-		return users.findByAuthId(authId).orElseGet(() -> create(authId));
-	}
-
-	private User create(String authId) {
+	private void create(String userId) {
 		try {
 			// No transaction is open here, so "save" uses its own and is finished
 			// when it returns.
-			return users.save(new User(authId, Instant.now()));
+			users.save(new User(userId, Instant.now()));
 		}
 		catch (DataIntegrityViolationException error) {
-			// Another request of the same person was faster. Use the row it created.
-			return users.findByAuthId(authId).orElseThrow(() -> error);
+			// Fine if another request of the same person was faster.
+			if (!users.existsById(userId)) {
+				throw error;
+			}
 		}
 	}
 
-	private Token createToken(User user) {
+	private Token createToken(String userId) {
 		Instant now = Instant.now();
 		JwtClaimsSet content = JwtClaimsSet.builder()
-				.subject(user.getId().toString())
+				.subject(userId)
 				.issuer(SecurityConfig.ISSUER)
 				.issuedAt(now)
 				.expiresAt(now.plus(VALID_FOR))

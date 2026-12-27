@@ -2,7 +2,6 @@ package app.scribe.security;
 
 import java.util.Base64;
 import java.util.List;
-import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -60,7 +59,7 @@ public class SecurityConfig {
 
 	/** The first value is what controllers get from "@AuthenticationPrincipal". */
 	private static UsernamePasswordAuthenticationToken signedInUser(Jwt token) {
-		return new UsernamePasswordAuthenticationToken(UUID.fromString(token.getSubject()), null, List.of());
+		return new UsernamePasswordAuthenticationToken(token.getSubject(), null, List.of());
 	}
 
 	/** Which websites a browser lets call the API. Programs such as curl ignore this. */

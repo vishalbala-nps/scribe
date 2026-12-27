@@ -48,7 +48,7 @@ class RestartTest {
 		}
 		try (var app = start()) {
 			User found = app.getBean(EntityManager.class).find(User.class, anna.getId());
-			assertThat(found.getAuthId()).isEqualTo("anna");
+			assertThat(found.getCreatedAt()).isEqualTo(anna.getCreatedAt());
 		}
 	}
 

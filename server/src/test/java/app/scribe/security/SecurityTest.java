@@ -53,7 +53,7 @@ class SecurityTest {
 
 	/** The key in the settings of the tests. */
 	private static final String KEY = "key-for-tests-only-not-a-secret!";
-	private static final UUID ANNA = UUID.randomUUID();
+	private static final String ANNA = "id-of-anna";
 
 	/** Spring's firewall refuses all other methods before the sign-in is checked. */
 	private static final List<HttpMethod> METHODS = List.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.POST,
@@ -81,7 +81,7 @@ class SecurityTest {
 		assertThat(addresses.remove("/api/v1/auth/exchange")).isTrue();
 
 		for (String address : addresses) {
-			String filledIn = address.replaceAll("\\{[^}]*}", ANNA.toString());
+			String filledIn = address.replaceAll("\\{[^}]*}", ANNA);
 			for (HttpMethod method : METHODS) {
 				mvc.perform(request(method, filledIn)).andExpect(status().isUnauthorized());
 			}
@@ -123,7 +123,7 @@ class SecurityTest {
 
 	private static JWTClaimsSet.Builder claims() {
 		return new JWTClaimsSet.Builder()
-				.subject(ANNA.toString())
+				.subject(ANNA)
 				.issuer("scribe")
 				.issueTime(Date.from(Instant.now().minusSeconds(10)))
 				.expirationTime(Date.from(Instant.now().plusSeconds(3600)));
@@ -139,7 +139,7 @@ class SecurityTest {
 	void onlyTheTokenDecidesWhoIsAsking() throws Exception {
 		User anna = new User("security-anna", Instant.now());
 		transaction.executeWithoutResult(status -> entities.persist(anna));
-		String token = sign(claims().subject(anna.getId().toString()).build(), KEY);
+		String token = sign(claims().subject(anna.getId()).build(), KEY);
 		String ben = UUID.randomUUID().toString();
 
 		mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token)
@@ -147,7 +147,7 @@ class SecurityTest {
 						.header("X-User-Id", ben)
 						.contentType(MediaType.APPLICATION_JSON).content("{\"id\":\"" + ben + "\"}"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.id").value(anna.getId().toString()))
+				.andExpect(jsonPath("$.id").value(anna.getId()))
 				.andExpect(header().doesNotExist("Set-Cookie"));
 		// Nothing is remembered: the next request needs the token again.
 		mvc.perform(get("/api/v1/me")).andExpect(status().isUnauthorized());

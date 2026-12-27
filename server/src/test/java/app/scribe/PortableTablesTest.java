@@ -43,7 +43,7 @@ class PortableTablesTest {
 		assertThat(Files.readString(script))
 				.contains("create table users", "create table folders", "create table notes")
 				.contains("check (user_id is not null)")
-				.containsPattern("create table folders \\([^\\n]*\\buser_id varchar2?\\(36( char)?\\) not null")
+				.containsPattern("create table folders \\([^\\n]*\\buser_id varchar2?\\(128( char)?\\) not null")
 				.contains("folders_parent_fk foreign key (parent_id, user_id) references folders (id, user_id)")
 				.contains("notes_folder_fk foreign key (folder_id, user_id) references folders (id, user_id)");
 	}

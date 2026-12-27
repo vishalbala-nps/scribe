@@ -1,7 +1,6 @@
 package app.scribe.account;
 
 import app.scribe.common.ApiException;
-import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -29,7 +28,7 @@ class AccountController {
 	record ExchangeRequest(String firebaseToken) {
 	}
 
-	record Me(UUID id) {
+	record Me(String id) {
 	}
 
 	/** The only address of the API that takes a Firebase token. */
@@ -40,7 +39,7 @@ class AccountController {
 
 	/** "@AuthenticationPrincipal" is the user ID in our token, see SecurityConfig. */
 	@GetMapping("/me")
-	Me me(@AuthenticationPrincipal UUID userId) {
+	Me me(@AuthenticationPrincipal String userId) {
 		// Our token outlives a deleted account. This tells the website to sign out.
 		if (!users.existsById(userId)) {
 			throw new ApiException(HttpStatus.UNAUTHORIZED, "unauthorized");
@@ -51,7 +50,7 @@ class AccountController {
 	/** Deletes the person here and at Firebase, with all notes and folders. */
 	@DeleteMapping("/account")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
-	void delete(@AuthenticationPrincipal UUID userId) {
+	void delete(@AuthenticationPrincipal String userId) {
 		deletion.delete(userId);
 	}
 }

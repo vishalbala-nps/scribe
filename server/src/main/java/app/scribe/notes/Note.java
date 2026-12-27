@@ -33,8 +33,8 @@ public class Note {
 	@Column(name = "id", length = 36, nullable = false)
 	private UUID id;
 
-	@Column(name = "user_id", length = 36, nullable = false, updatable = false)
-	private UUID ownerId;
+	@Column(name = "user_id", length = 128, nullable = false, updatable = false)
+	private String ownerId;
 
 	/** Makes the database refuse an owner that does not exist. Never writes. */
 	@ManyToOne(fetch = FetchType.LAZY)
@@ -79,7 +79,7 @@ public class Note {
 	protected Note() {
 	}
 
-	public Note(UUID ownerId, UUID folderId, String title, String content, Instant now) {
+	public Note(String ownerId, UUID folderId, String title, String content, Instant now) {
 		this.id = UUID.randomUUID();
 		this.ownerId = ownerId;
 		this.folderId = folderId;
@@ -111,7 +111,7 @@ public class Note {
 		return id;
 	}
 
-	public UUID getOwnerId() {
+	public String getOwnerId() {
 		return ownerId;
 	}
 

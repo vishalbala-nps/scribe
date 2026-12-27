@@ -25,7 +25,6 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -97,22 +96,21 @@ class SignInTest {
 
 	@Test
 	void theFirstExchangeCreatesTheUserAndLaterOnesUseIt() throws Exception {
-		assertThat(users.findByAuthId("anna")).isEmpty();
+		assertThat(users.existsById("anna")).isFalse();
 
-		String first = whoAmI(signIn("anna"));
-
-		UUID id = users.findByAuthId("anna").orElseThrow().getId();
-		assertThat(first).isEqualTo(id.toString());
-		assertThat(whoAmI(signIn("anna"))).isEqualTo(first);
+		assertThat(whoAmI(signIn("anna"))).isEqualTo("anna");
+		assertThat(users.existsById("anna")).isTrue();
+		assertThat(whoAmI(signIn("anna"))).isEqualTo("anna");
 	}
 
 	@Test
 	void twoPeopleAreTwoUsers() throws Exception {
-		assertThat(whoAmI(signIn("ben"))).isNotEqualTo(whoAmI(signIn("carl")));
+		assertThat(whoAmI(signIn("ben"))).isEqualTo("ben");
+		assertThat(whoAmI(signIn("carl"))).isEqualTo("carl");
 	}
 
 	@Test
-	void ourTokenIsValidForThirtyDaysAndSaysNothingAboutFirebase() throws Exception {
+	void ourTokenIsValidForThirtyDaysAndHoldsOnlyTheId() throws Exception {
 		Instant before = Instant.now().minusSeconds(1);
 		String answer = exchange(firebaseToken("dora", true))
 				.andExpect(jsonPath("$.expiresInSeconds").value(2_592_000))
@@ -124,6 +122,7 @@ class SignInTest {
 		assertThat(Duration.between(token.getIssuedAt(), token.getExpiresAt())).isEqualTo(Duration.ofDays(30));
 		assertThat(token.getIssuedAt()).isBetween(before, Instant.now());
 		assertThat(token.getClaims()).containsOnlyKeys("sub", "iss", "iat", "exp");
+		assertThat(token.getSubject()).isEqualTo("dora");
 	}
 
 	@Test
@@ -159,7 +158,7 @@ class SignInTest {
 				.andExpect(jsonPath("$.status").value(403))
 				.andExpect(jsonPath("$.code").value("email_not_verified"));
 
-		assertThat(users.findByAuthId("unverified")).isEmpty();
+		assertThat(users.existsById("unverified")).isFalse();
 	}
 
 	/** These go to the real Firebase library, which refuses them. */
@@ -176,7 +175,7 @@ class SignInTest {
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("unauthorized"));
 
-		assertThat(users.findByAuthId("bad")).isEmpty();
+		assertThat(users.existsById("bad")).isFalse();
 		assertThat(output).doesNotContain(token);
 	}
 
