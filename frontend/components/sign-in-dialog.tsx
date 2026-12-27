@@ -1,5 +1,5 @@
 import { FormField } from "@/components/form-field"
-import { GoogleIcon } from "@/components/google-icon"
+import { GoogleButton } from "@/components/google-button"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -26,6 +26,8 @@ export function SignInDialog({
           <DialogTitle>Sign in</DialogTitle>
           <DialogDescription>Welcome back</DialogDescription>
         </DialogHeader>
+
+        <GoogleButton />
 
         {/* "post" keeps the password out of the address if the form is ever sent. */}
         <form method="post" className="space-y-3">
@@ -55,22 +57,6 @@ export function SignInDialog({
             Sign in
           </Button>
         </form>
-
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="flex-1 border-t border-border" />
-          or
-          <span className="flex-1 border-t border-border" />
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="lg"
-          className="w-full gap-2"
-        >
-          <GoogleIcon className="size-4" />
-          Continue with Google
-        </Button>
 
         <p className="text-center text-sm text-muted-foreground">
           Don&apos;t have an account?{" "}

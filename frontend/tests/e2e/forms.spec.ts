@@ -8,8 +8,7 @@ const SIGN_UP = "Create an account"
 const buttons = [
   ["banner", "Sign in", SIGN_IN],
   ["banner", "Get started", SIGN_UP],
-  ["main", "Sign in", SIGN_IN],
-  ["main", "Start writing for free", SIGN_UP],
+  ["main", "Get started", SIGN_UP],
 ] as const
 
 const forms = [
@@ -18,7 +17,7 @@ const forms = [
     opener: "Sign in",
     password: "current-password",
     fields: { Email: "ada@example.test", Password: "correct-horse" },
-    buttons: ["Sign in", "Continue with Google", "Forgot password?"],
+    buttons: ["Continue with Google", "Sign in", "Forgot password?"],
   },
   {
     title: SIGN_UP,
@@ -30,7 +29,7 @@ const forms = [
       Password: "correct-horse",
       "Confirm password": "correct-horse",
     },
-    buttons: ["Create account"],
+    buttons: ["Continue with Google", "Create account"],
   },
 ]
 
@@ -53,6 +52,11 @@ for (const [place, name, title] of buttons) {
     await expect(page.getByRole("dialog")).toHaveCount(0)
   })
 }
+
+test("the landing page has no other buttons", async ({ page }) => {
+  await page.goto("/")
+  await expect(page.getByRole("button")).toHaveCount(buttons.length)
+})
 
 test("the two dialogs lead to each other", async ({ page }) => {
   await open(page, "Sign in")
@@ -114,6 +118,19 @@ for (const { title, opener, password, fields, buttons } of forms) {
       "autocomplete",
       "email"
     )
+  })
+
+  // With Google, signing in and creating an account are the same step.
+  test(`"${title}" offers Google above the fields`, async ({ page }) => {
+    await open(page, opener)
+    const google = await dialog(page, title)
+      .getByRole("button", { name: "Continue with Google" })
+      .boundingBox()
+    const field = await dialog(page, title)
+      .getByRole("textbox")
+      .first()
+      .boundingBox()
+    expect(google!.y + google!.height).toBeLessThan(field!.y)
   })
 
   test(`"${title}" fits on a small phone`, async ({ page }) => {

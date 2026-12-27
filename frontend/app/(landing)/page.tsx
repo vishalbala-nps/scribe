@@ -81,18 +81,9 @@ export default function LandingPage() {
               type. Sign in with Google or email and start writing in seconds.
             </p>
           </div>
-          <div className="flex flex-wrap justify-center gap-3">
-            <Button size="lg" onClick={() => setDialog("sign-up")}>
-              Start writing for free
-            </Button>
-            <Button
-              size="lg"
-              variant="outline"
-              onClick={() => setDialog("sign-in")}
-            >
-              Sign in
-            </Button>
-          </div>
+          <Button size="lg" onClick={() => setDialog("sign-up")}>
+            Get started
+          </Button>
         </section>
 
         {/* Features */}

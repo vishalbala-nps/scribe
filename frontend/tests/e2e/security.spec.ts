@@ -43,7 +43,10 @@ for (const link of ["Scribe", "Back to Scribe"]) {
     await page.goto("/privacy")
     await page.getByRole("link", { name: link, exact: true }).click()
     await expect(page).toHaveURL("/")
-    await page.getByRole("button", { name: "Get started" }).click()
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Get started" })
+      .click()
     await expect(page.getByRole("dialog").getByLabel("Email")).toBeVisible()
     await page.evaluate(() => {
       document.body.insertAdjacentHTML(
