@@ -53,11 +53,11 @@ public abstract class ApiTest {
 	}
 
 	protected Folder newFolder(User owner, String name) {
-		return save(new Folder(owner, null, name, NOW));
+		return save(new Folder(owner.getId(), null, name, NOW));
 	}
 
 	protected Note newNote(User owner, UUID folderId, String title, Instant time) {
-		return save(new Note(owner, folderId, title, "Text of " + title, time));
+		return save(new Note(owner.getId(), folderId, title, "Text of " + title, time));
 	}
 
 	/** The note as it is in the database, or null. */

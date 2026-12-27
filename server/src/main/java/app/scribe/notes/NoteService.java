@@ -1,9 +1,7 @@
 package app.scribe.notes;
 
-import app.scribe.account.User;
 import app.scribe.common.ApiException;
 import app.scribe.folders.FolderRepository;
-import jakarta.persistence.EntityManager;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -31,14 +29,11 @@ class NoteService {
 
 	private final NoteRepository notes;
 	private final FolderRepository folders;
-	private final EntityManager entities;
 	private final TransactionTemplate transaction;
 
-	NoteService(NoteRepository notes, FolderRepository folders, EntityManager entities,
-			TransactionTemplate transaction) {
+	NoteService(NoteRepository notes, FolderRepository folders, TransactionTemplate transaction) {
 		this.notes = notes;
 		this.folders = folders;
-		this.entities = entities;
 		this.transaction = transaction;
 	}
 
@@ -54,18 +49,14 @@ class NoteService {
 	}
 
 	FullNote open(UUID userId, UUID id) {
-		return notes.findFullNoteByIdAndOwnerId(id, userId).orElseThrow(NoteService::notFound);
+		return notes.findByIdAndOwnerId(id, userId).map(FullNote::of).orElseThrow(NoteService::notFound);
 	}
 
 	FullNote create(UUID userId, String title, String content, UUID folderId) {
 		checkLimits(title, content);
 		checkFolder(userId, folderId);
 		try {
-			return transaction.execute(status -> {
-				// Only the ID of the user is needed, so the row is not loaded.
-				User owner = entities.getReference(User.class, userId);
-				return FullNote.of(notes.save(new Note(owner, folderId, title, content, now())));
-			});
+			return FullNote.of(notes.save(new Note(userId, folderId, title, content, now())));
 		}
 		catch (DataIntegrityViolationException error) {
 			// The database refuses a note without an owner: the account was deleted.

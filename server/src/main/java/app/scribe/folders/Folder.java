@@ -30,8 +30,12 @@ public class Folder {
 	@Column(name = "id", length = 36, nullable = false)
 	private UUID id;
 
-	@ManyToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "user_id", nullable = false, updatable = false,
+	@Column(name = "user_id", length = 36, nullable = false, updatable = false)
+	private UUID ownerId;
+
+	/** Makes the database refuse an owner that does not exist. Never writes. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "user_id", insertable = false, updatable = false,
 			foreignKey = @ForeignKey(name = "folders_user_fk"))
 	private User owner;
 
@@ -65,9 +69,9 @@ public class Folder {
 	protected Folder() {
 	}
 
-	public Folder(User owner, UUID parentId, String name, Instant now) {
+	public Folder(UUID ownerId, UUID parentId, String name, Instant now) {
 		this.id = UUID.randomUUID();
-		this.owner = owner;
+		this.ownerId = ownerId;
 		this.parentId = parentId;
 		this.name = name;
 		this.createdAt = now;
@@ -78,8 +82,8 @@ public class Folder {
 		return id;
 	}
 
-	public User getOwner() {
-		return owner;
+	public UUID getOwnerId() {
+		return ownerId;
 	}
 
 	public UUID getParentId() {

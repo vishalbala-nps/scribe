@@ -15,10 +15,10 @@ public interface FolderRepository extends Repository<Folder, UUID> {
 	 * databases refuse to delete a folder while another one is still inside it.
 	 */
 	@Modifying
-	@Query("update Folder f set f.parentId = null where f.owner.id = :userId")
+	@Query("update Folder f set f.parentId = null where f.ownerId = :userId")
 	void unlinkAllOf(UUID userId);
 
 	@Modifying
-	@Query("delete from Folder f where f.owner.id = :userId")
+	@Query("delete from Folder f where f.ownerId = :userId")
 	void deleteAllOf(UUID userId);
 }

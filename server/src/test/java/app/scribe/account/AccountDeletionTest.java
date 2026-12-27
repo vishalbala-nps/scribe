@@ -78,11 +78,11 @@ class AccountDeletionTest {
 				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString(), "$.token");
 
 		User user = users.findByAuthId(name).orElseThrow();
-		save(new Note(user, null, "No folder", "", NOW));
+		save(new Note(user.getId(), null, "No folder", "", NOW));
 		UUID folder = null;
 		for (String title : new String[] {"Travel", "2026", "Japan"}) {
-			folder = save(new Folder(user, folder, title, NOW)).getId();
-			save(new Note(user, folder, "In " + title, "text", NOW));
+			folder = save(new Folder(user.getId(), folder, title, NOW)).getId();
+			save(new Note(user.getId(), folder, "In " + title, "text", NOW));
 		}
 		return new Person(user.getId(), ours);
 	}
@@ -113,14 +113,14 @@ class AccountDeletionTest {
 
 	private void assertHasEverything(Person person) {
 		assertThat(count("User", "id", person)).isEqualTo(1);
-		assertThat(count("Folder", "owner.id", person)).isEqualTo(3);
-		assertThat(count("Note", "owner.id", person)).isEqualTo(4);
+		assertThat(count("Folder", "ownerId", person)).isEqualTo(3);
+		assertThat(count("Note", "ownerId", person)).isEqualTo(4);
 	}
 
 	private void assertHasNothing(Person person) {
 		assertThat(count("User", "id", person)).isZero();
-		assertThat(count("Folder", "owner.id", person)).isZero();
-		assertThat(count("Note", "owner.id", person)).isZero();
+		assertThat(count("Folder", "ownerId", person)).isZero();
+		assertThat(count("Note", "ownerId", person)).isZero();
 	}
 
 	private static FirebaseAuthException firebaseSays(AuthErrorCode reason) {

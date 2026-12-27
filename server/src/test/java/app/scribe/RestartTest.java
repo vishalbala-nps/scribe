@@ -63,11 +63,11 @@ class RestartTest {
 			Instant now = Instant.parse("2026-01-01T00:00:00Z");
 			User anna = new User("anna", now);
 			User ben = new User("ben", now);
-			Folder bensFolder = new Folder(ben, null, "Private", now);
+			Folder bensFolder = new Folder(ben.getId(), null, "Private", now);
 			save(app, anna, ben);
 			save(app, bensFolder);
 
-			assertThatThrownBy(() -> save(app, new Note(anna, bensFolder.getId(), "Mine", "", now)))
+			assertThatThrownBy(() -> save(app, new Note(anna.getId(), bensFolder.getId(), "Mine", "", now)))
 					.isInstanceOf(DataIntegrityViolationException.class);
 			assertThatThrownBy(() -> save(app, new User("anna", now)))
 					.isInstanceOf(DataIntegrityViolationException.class);

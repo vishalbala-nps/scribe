@@ -100,7 +100,7 @@ class NotesTest extends ApiTest {
 
 		Note note = stored(id);
 		assertThat(id).isNotEqualTo(wanted);
-		assertThat(note.getOwner().getId()).isEqualTo(anna.getId());
+		assertThat(note.getOwnerId()).isEqualTo(anna.getId());
 		assertThat(note.getCreatedAt()).isAfter(NOW);
 	}
 
@@ -356,8 +356,8 @@ class NotesTest extends ApiTest {
 
 	@Test
 	void aPreviewIsTheFirst200Characters() throws Exception {
-		save(new Note(anna, null, "Long", "x".repeat(300), NOW));
-		save(new Note(anna, null, null, null, NOW.minusSeconds(1)));
+		save(new Note(anna.getId(), null, "Long", "x".repeat(300), NOW));
+		save(new Note(anna.getId(), null, null, null, NOW.minusSeconds(1)));
 
 		String answer = list("");
 
@@ -370,7 +370,7 @@ class NotesTest extends ApiTest {
 	@Test
 	void aPreviewNeverEndsWithHalfAnEmoji() throws Exception {
 		String text = "x".repeat(199) + "🏕 and more";
-		Note note = save(new Note(anna, null, "Emoji", text, NOW));
+		Note note = save(new Note(anna.getId(), null, "Emoji", text, NOW));
 
 		assertThat(JsonPath.<String>read(list(""), "$.items[0].preview")).isEqualTo("x".repeat(199));
 		ask(anna, PATCH, NOTES + "/" + note.getId(), "{\"pinned\":true}")

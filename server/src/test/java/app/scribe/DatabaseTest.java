@@ -49,15 +49,15 @@ class DatabaseTest {
 	@Test
 	void aNoteComesBackAsItWasSaved() {
 		User anna = newUser();
-		Folder work = save(new Folder(anna, null, "Work", NOW));
-		Folder trips = save(new Folder(anna, work.getId(), "Trips", NOW));
+		Folder work = save(new Folder(anna.getId(), null, "Work", NOW));
+		Folder trips = save(new Folder(anna.getId(), work.getId(), "Trips", NOW));
 		String longText = "Zoë's café 🏕\n".repeat(50_000);
 
-		Note note = load(save(new Note(anna, trips.getId(), "Packing", longText, NOW)));
+		Note note = load(save(new Note(anna.getId(), trips.getId(), "Packing", longText, NOW)));
 
 		assertThat(note.getTitle()).isEqualTo("Packing");
 		assertThat(note.getContent()).isEqualTo(longText);
-		assertThat(note.getOwner().getId()).isEqualTo(anna.getId());
+		assertThat(note.getOwnerId()).isEqualTo(anna.getId());
 		assertThat(note.getFolderId()).isEqualTo(trips.getId());
 		assertThat(note.isPinned()).isFalse();
 		assertThat(note.getVersion()).isZero();
@@ -66,7 +66,7 @@ class DatabaseTest {
 
 	@Test
 	void missingTextIsReadAsEmptyText() {
-		Note note = load(save(new Note(newUser(), null, null, null, NOW)));
+		Note note = load(save(new Note(newUser().getId(), null, null, null, NOW)));
 
 		assertThat(note.getTitle()).isEmpty();
 		assertThat(note.getContent()).isEmpty();
@@ -74,16 +74,16 @@ class DatabaseTest {
 
 	@Test
 	void aNoteCannotBeInAnotherUsersFolder() {
-		Folder bensFolder = save(new Folder(newUser(), null, "Private", NOW));
-		Note annasNote = new Note(newUser(), bensFolder.getId(), "Mine", "", NOW);
+		Folder bensFolder = save(new Folder(newUser().getId(), null, "Private", NOW));
+		Note annasNote = new Note(newUser().getId(), bensFolder.getId(), "Mine", "", NOW);
 
 		assertThatThrownBy(() -> save(annasNote)).isInstanceOf(DataIntegrityViolationException.class);
 	}
 
 	@Test
 	void aFolderCannotBeInAnotherUsersFolder() {
-		Folder bensFolder = save(new Folder(newUser(), null, "Private", NOW));
-		Folder annasFolder = new Folder(newUser(), bensFolder.getId(), "Mine", NOW);
+		Folder bensFolder = save(new Folder(newUser().getId(), null, "Private", NOW));
+		Folder annasFolder = new Folder(newUser().getId(), bensFolder.getId(), "Mine", NOW);
 
 		assertThatThrownBy(() -> save(annasFolder)).isInstanceOf(DataIntegrityViolationException.class);
 	}
@@ -91,13 +91,13 @@ class DatabaseTest {
 	@Test
 	void notesAndFoldersAlwaysHaveAnOwner() {
 		User anna = newUser();
-		save(new Folder(anna, null, "Work", NOW));
-		save(new Note(anna, null, "Mine", "", NOW));
+		save(new Folder(anna.getId(), null, "Work", NOW));
+		save(new Note(anna.getId(), null, "Mine", "", NOW));
 
 		for (String entity : List.of("Folder", "Note")) {
 			assertThatThrownBy(() -> transaction.executeWithoutResult(status -> entities
-					.createQuery("update " + entity + " e set e.owner = null where e.owner = :anna")
-					.setParameter("anna", anna)
+					.createQuery("update " + entity + " e set e.ownerId = null where e.ownerId = :anna")
+					.setParameter("anna", anna.getId())
 					.executeUpdate())).as(entity).isInstanceOf(ConstraintViolationException.class);
 		}
 	}
@@ -108,10 +108,10 @@ class DatabaseTest {
 		transaction.executeWithoutResult(status -> entities.remove(entities.find(User.class, anna.getId())));
 
 		assertThatThrownBy(() -> transaction.executeWithoutResult(status -> entities.persist(
-				new Note(entities.getReference(User.class, anna.getId()), null, "Late", "", NOW))))
+				new Note(anna.getId(), null, "Late", "", NOW))))
 				.isInstanceOf(DataIntegrityViolationException.class);
 		assertThatThrownBy(() -> transaction.executeWithoutResult(status -> entities.persist(
-				new Folder(entities.getReference(User.class, anna.getId()), null, "Late", NOW))))
+				new Folder(anna.getId(), null, "Late", NOW))))
 				.isInstanceOf(DataIntegrityViolationException.class);
 	}
 
@@ -125,8 +125,8 @@ class DatabaseTest {
 	@Test
 	void aTitleThatIsTooLongIsRefusedAndNotLogged(CapturedOutput output) {
 		User anna = newUser();
-		save(new Note(anna, null, "x".repeat(500), "", NOW));
-		Note tooLong = new Note(anna, null, "secret" + "x".repeat(495), "", NOW);
+		save(new Note(anna.getId(), null, "x".repeat(500), "", NOW));
+		Note tooLong = new Note(anna.getId(), null, "secret" + "x".repeat(495), "", NOW);
 
 		assertThatThrownBy(() -> save(tooLong)).isInstanceOf(DataIntegrityViolationException.class);
 		assertThat(output).doesNotContain("secret");

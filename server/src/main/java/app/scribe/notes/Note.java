@@ -20,8 +20,8 @@ import org.hibernate.Length;
 
 @Entity
 @Table(name = "notes",
-		// "nullable = false" on the owner does not reach this table, because the link
-		// to the folder uses the same column.
+		// The link to the folder uses the same column and may be empty. This makes sure
+		// that the owner never is.
 		check = @CheckConstraint(name = "notes_owner_required", constraint = "user_id is not null"),
 		indexes = {
 				@Index(name = "notes_user_updated", columnList = "user_id, updated_at, id"),
@@ -33,8 +33,12 @@ public class Note {
 	@Column(name = "id", length = 36, nullable = false)
 	private UUID id;
 
-	@ManyToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "user_id", nullable = false, updatable = false,
+	@Column(name = "user_id", length = 36, nullable = false, updatable = false)
+	private UUID ownerId;
+
+	/** Makes the database refuse an owner that does not exist. Never writes. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "user_id", insertable = false, updatable = false,
 			foreignKey = @ForeignKey(name = "notes_user_fk"))
 	private User owner;
 
@@ -75,9 +79,9 @@ public class Note {
 	protected Note() {
 	}
 
-	public Note(User owner, UUID folderId, String title, String content, Instant now) {
+	public Note(UUID ownerId, UUID folderId, String title, String content, Instant now) {
 		this.id = UUID.randomUUID();
-		this.owner = owner;
+		this.ownerId = ownerId;
 		this.folderId = folderId;
 		this.title = title;
 		this.content = content;
@@ -107,8 +111,8 @@ public class Note {
 		return id;
 	}
 
-	public User getOwner() {
-		return owner;
+	public UUID getOwnerId() {
+		return ownerId;
 	}
 
 	public UUID getFolderId() {

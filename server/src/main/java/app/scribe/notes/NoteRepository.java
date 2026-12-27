@@ -19,8 +19,6 @@ public interface NoteRepository extends Repository<Note, UUID> {
 
 	Optional<Note> findByIdAndOwnerId(UUID id, UUID ownerId);
 
-	Optional<FullNote> findFullNoteByIdAndOwnerId(UUID id, UUID ownerId);
-
 	/**
 	 * Reads only the start of each text. A filter that is null is ignored.
 	 * The "cast" is needed because some databases, like H2, keep long texts in a type of
@@ -30,7 +28,7 @@ public interface NoteRepository extends Repository<Note, UUID> {
 			select new app.scribe.notes.NoteSummary(n.id, n.title,
 				substring(cast(n.content as String), 1, 200), n.folderId, n.pinned, n.createdAt, n.updatedAt)
 			from Note n
-			where n.owner.id = :userId
+			where n.ownerId = :userId
 				and (:folderId is null or n.folderId = :folderId)
 				and (:pinned is null or n.pinned = :pinned)
 			order by n.updatedAt desc, n.id desc
@@ -39,10 +37,10 @@ public interface NoteRepository extends Repository<Note, UUID> {
 
 	/** Gives the number of deleted notes: 1, or 0 if this user has no such note. */
 	@Modifying
-	@Query("delete from Note n where n.id = :id and n.owner.id = :userId")
+	@Query("delete from Note n where n.id = :id and n.ownerId = :userId")
 	int delete(UUID id, UUID userId);
 
 	@Modifying
-	@Query("delete from Note n where n.owner.id = :userId")
+	@Query("delete from Note n where n.ownerId = :userId")
 	void deleteAllOf(UUID userId);
 }
