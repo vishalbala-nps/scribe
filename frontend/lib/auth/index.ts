@@ -6,15 +6,20 @@
  */
 import {
   applyActionCode,
+  browserPopupRedirectResolver,
   confirmPasswordReset,
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
+  updatePassword,
   verifyPasswordResetCode,
   type User,
 } from "firebase/auth"
@@ -24,12 +29,21 @@ import { firebaseAuth } from "./firebase"
 export { AuthError, messageOf } from "./errors"
 
 /** Whoever is signed in. */
-export type Person = { id: string; email: string; emailConfirmed: boolean }
+export type Person = {
+  id: string
+  email: string
+  emailConfirmed: boolean
+  /** Without one, they can only sign in with Google. */
+  hasPassword: boolean
+}
 
 const toPerson = (user: User): Person => ({
   id: user.uid,
   email: user.email ?? "",
   emailConfirmed: user.emailVerified,
+  hasPassword: user.providerData.some(
+    ({ providerId }) => providerId === EmailAuthProvider.PROVIDER_ID
+  ),
 })
 
 async function orAuthError<T>(action: () => Promise<T>): Promise<T> {
@@ -93,6 +107,45 @@ export function signInWithGoogle(): Promise<boolean> {
       throw error
     }
   })
+}
+
+// Before something that cannot be undone, people show again who they are. Somebody
+// else could be sitting at their computer.
+
+export function confirmWithPassword(password: string): Promise<void> {
+  return orAuthError(async () => {
+    const user = signedIn()
+    const proof = EmailAuthProvider.credential(user.email ?? "", password)
+    try {
+      await reauthenticateWithCredential(user, proof)
+    } catch (error) {
+      if (!["wrong-password", "invalid-credential"].includes(codeOf(error)))
+        throw error
+      throw new AuthError("This password is wrong.")
+    }
+  })
+}
+
+/** Gives false if the person closed Google's window. */
+export function confirmWithGoogle(): Promise<boolean> {
+  return orAuthError(async () => {
+    const user = signedIn()
+    const google = new GoogleAuthProvider()
+    google.setCustomParameters({ login_hint: user.email ?? "" })
+    try {
+      // Only now, the page loads Google's script for this window.
+      await reauthenticateWithPopup(user, google, browserPopupRedirectResolver)
+      return true
+    } catch (error) {
+      if (CLOSED.includes(codeOf(error))) return false
+      throw error
+    }
+  })
+}
+
+/** Only works shortly after confirmWithPassword(). */
+export function changePassword(password: string): Promise<void> {
+  return orAuthError(() => updatePassword(signedIn(), password))
 }
 
 /** In this browser, in all tabs. */

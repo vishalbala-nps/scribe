@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { PanelLeft } from "lucide-react"
 import { useTheme } from "next-themes"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { toast, Toaster } from "sonner"
 import { DeleteNoteDialog } from "@/components/dashboard/delete-note-dialog"
 import { DraftRecovery } from "@/components/dashboard/draft-recovery"
@@ -11,9 +11,11 @@ import {
 } from "@/components/dashboard/folder-dialogs"
 import type { FolderAction } from "@/components/dashboard/folder-menu"
 import { FolderPanel } from "@/components/dashboard/folder-panel"
+import { ImportNotes } from "@/components/dashboard/import-notes"
 import { NoteEditor } from "@/components/dashboard/note-editor"
 import { NoteList } from "@/components/dashboard/note-list"
 import { RecoveryDialog } from "@/components/dashboard/recovery-dialog"
+import { SearchField } from "@/components/dashboard/search-field"
 import {
   SingleTab,
   useBeforeLeavingTab,
@@ -27,9 +29,11 @@ import type { NoteText } from "@/lib/autosave/drafts"
 import type { RecoveryItem } from "@/lib/autosave/recovery"
 import type { Folder } from "@/lib/data/folders"
 import { saveNote } from "@/lib/data/notes"
+import { download, fileNameOf } from "@/lib/download"
 import { folderMessage } from "@/lib/folder-messages"
 import { idsWithin, pathTo } from "@/lib/folder-tree"
 import {
+  ALL_NOTES,
   currentPlace,
   isSameList,
   type ListPlace,
@@ -40,12 +44,11 @@ import type { Dragged } from "@/lib/use-drag"
 import { useFolders } from "@/lib/use-folders"
 import { type NoteToMove, useMove } from "@/lib/use-move"
 import { useNotes } from "@/lib/use-notes"
-import { useNewNoteShortcut } from "@/lib/use-shortcut"
+import { useSearch } from "@/lib/use-search"
+import { useShortcut } from "@/lib/use-shortcut"
 
 /** Text that takes longer to save is offered as a draft in the next tab. */
 const LEAVING_TIMEOUT = 3000
-
-const ALL_NOTES: ListPlace = { view: "all", folderId: null }
 
 /** The width from which the list and the note fit next to each other. */
 const isWide = () => window.innerWidth >= 768
@@ -96,7 +99,9 @@ function WithNotes(props: Props) {
 function Panels({ person, onAutosave }: Props) {
   const autosave = useAutosave(person.id, saveNote)
   const { view, folderId, noteId, goToPlace, backToList } = useAddress()
-  const notes = useNotes(autosave, folderId)
+  const search = useSearch({ view, folderId })
+  const searchField = useRef<HTMLInputElement>(null)
+  const notes = useNotes(autosave, folderId, search.term)
   const folders = useFolders(folderId)
   const move = useMove(notes, folders, autosave)
   const [panelOpen, setPanelOpen] = useState(isWide)
@@ -148,12 +153,14 @@ function Panels({ person, onAutosave }: Props) {
   }
 
   function openList(list: ListPlace) {
+    search.end()
     goToPlace({ ...list, noteId: null })
     if (!isWide()) setPanelOpen(false)
     void openFirst(list)
   }
 
-  const { create } = notes
+  const { create, load } = notes
+  const { end: endSearch } = search
   const createNote = useCallback(
     async (text?: NoteText, inFolder: string | null = null) => {
       try {
@@ -169,6 +176,8 @@ function Panels({ person, onAutosave }: Props) {
         )
         // Before the note opens, because the editor only reads it at its start.
         if (!text) setNewId(note.id)
+        // It would be hidden if the search does not find it.
+        endSearch()
         // A new note has no star, so it would not be in that list.
         const isHere = currentPlace().folderId === note.folderId
         goToPlace({
@@ -182,7 +191,7 @@ function Panels({ person, onAutosave }: Props) {
         return null
       }
     },
-    [create, goToPlace]
+    [create, endSearch, goToPlace]
   )
 
   const addNote = useCallback(async () => {
@@ -191,7 +200,17 @@ function Panels({ person, onAutosave }: Props) {
     await createNote(undefined, currentPlace().folderId)
     setIsCreating(false)
   }, [isCreating, createNote])
-  useNewNoteShortcut(useCallback(() => void addNote(), [addNote]))
+  useShortcut(
+    "N",
+    useCallback(() => void addNote(), [addNote])
+  )
+  useShortcut(
+    "F",
+    useCallback(() => {
+      searchField.current?.focus()
+      searchField.current?.select()
+    }, [])
+  )
 
   const openNote = useCallback(
     (note: { id: string }) => goToPlace({ view, folderId, noteId: note.id }),
@@ -214,11 +233,29 @@ function Panels({ person, onAutosave }: Props) {
     [changeStar]
   )
 
+  const downloadNote = useCallback(
+    async ({ id }: { id: string }) => {
+      try {
+        const note = await load(id)
+        if (!note) return toast.error("This note does not exist any more")
+        // Only the text, as in the zip with all notes. The title is the name.
+        const { title, content } = autosave.textOf(id) ?? note
+        const file = new Blob([content], { type: "text/markdown" })
+        download(fileNameOf(title), file)
+      } catch {
+        toast.error("Failed to download the note")
+      }
+    },
+    [autosave, load]
+  )
+
   async function remove(id: string) {
     setAsking(null)
     setBusyId(id)
     const items =
-      view === "all" ? [...notes.starred, ...notes.others] : notes.starred
+      view === "all" || search.term
+        ? [...notes.starred, ...notes.others]
+        : notes.starred
     const index = items.findIndex((note) => note.id === id)
     const next = items[index + 1] ?? items[index - 1]
     try {
@@ -254,6 +291,7 @@ function Panels({ person, onAutosave }: Props) {
 
   function actOnFolder(action: FolderAction, folder: Folder) {
     if (action === "new-note") {
+      search.end()
       goToPlace({ view: "all", folderId: folder.id, noteId: null })
       if (!isWide()) setPanelOpen(false)
       void addNote()
@@ -331,12 +369,12 @@ function Panels({ person, onAutosave }: Props) {
           </Button>
         }
       >
-        <UserMenu email={person.email} autosave={autosave} />
+        <UserMenu person={person} autosave={autosave} />
       </TitleBar>
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
         <FolderPanel
           open={panelOpen}
-          place={{ view, folderId }}
+          place={search.term ? null : { view, folderId }}
           folders={folders}
           busyId={busyFolderId}
           onSelect={openList}
@@ -349,6 +387,26 @@ function Panels({ person, onAutosave }: Props) {
           notes={notes}
           folders={folders}
           place={{ view, folderId }}
+          search={search}
+          searchField={
+            <SearchField
+              search={search}
+              busy={search.isWaiting || (!!search.term && notes.isOld)}
+              inputRef={searchField}
+              // Otherwise, text that was typed just now would not be found.
+              onFocus={() => void autosave.flush()}
+            />
+          }
+          importButton={
+            <ImportNotes
+              into={folderId}
+              nameOf={folders.nameOf}
+              onOne={({ title, content }, into) =>
+                createNote({ title, content }, into)
+              }
+              onImported={notes.reload}
+            />
+          }
           openId={noteId}
           busyId={busyId}
           isCreating={isCreating}
@@ -356,6 +414,7 @@ function Panels({ person, onAutosave }: Props) {
           onOpen={openNote}
           onStar={star}
           onMove={askToMove}
+          onDownload={downloadNote}
           onDelete={setAsking}
           onOpenList={openList}
           onFolderAction={actOnFolder}
@@ -367,9 +426,10 @@ function Panels({ person, onAutosave }: Props) {
           busy={noteId !== null && noteId === busyId}
           isNew={noteId !== null && noteId === newId}
           folders={folders.list}
-          onOpenFolder={(id) =>
+          onOpenFolder={(id) => {
+            search.end()
             goToPlace({ view: "all", folderId: id, noteId })
-          }
+          }}
           onBack={backToList}
           onStar={star}
           onMove={askToMove}

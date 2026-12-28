@@ -12,6 +12,8 @@ export type NewNote = components["schemas"]["NewNote"]
 
 /** The most characters of a title. The API refuses more. */
 export const MAX_TITLE_LENGTH = 500
+/** The most bytes of a text. The API refuses more. */
+export const MAX_CONTENT_BYTES = 1_000_000
 const PREVIEW_LENGTH = 200
 /** The most notes that the API gives at once. */
 const PAGE_SIZE = 100
@@ -32,15 +34,20 @@ export const summaryOf = (note: Note): NoteSummary => ({
   updatedAt: note.updatedAt,
 })
 
+/** The most characters that can be searched for. The API refuses more. */
+export const MAX_SEARCH_LENGTH = 200
+
 /** Which notes a list has. Without a folder, those of all folders. */
 export interface NoteFilter {
   pinned: boolean
   folderId: string | null
+  /** Only notes with this in their title or text. Empty means all. */
+  search: string
 }
 
 /** The newest edit first. The first page is 0. */
 export async function listNotes(
-  { pinned, folderId, page }: NoteFilter & { page: number },
+  { pinned, folderId, search, page }: NoteFilter & { page: number },
   signal?: AbortSignal
 ): Promise<NotePage> {
   const query = {
@@ -48,6 +55,7 @@ export async function listNotes(
     page,
     limit: PAGE_SIZE,
     ...(folderId !== null && { folderId }),
+    ...(search && { q: search }),
   }
   return required(
     await send(api.GET("/api/v1/notes", { params: { query }, signal }))

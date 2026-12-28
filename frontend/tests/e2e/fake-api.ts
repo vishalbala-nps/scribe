@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
 import type { BrowserContext, Route } from "@playwright/test"
+import { strToU8, zipSync } from "fflate"
 import { test as base } from "./fixtures"
 import type { Folder } from "../../lib/data/folders"
 import type { Note } from "../../lib/data/notes"
-import { createPerson } from "./people"
+import { createPerson, deletePerson } from "./people"
 
 const API = "http://localhost:3299/api/v1"
 const MAX_BYTES = 1_000_000
@@ -16,7 +17,7 @@ type Body = Partial<Note> & { name?: string; parentId?: string | null }
 /** Which request to stop. Without "id", any note matches, or any folder. */
 interface Match {
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"
-  on?: "notes" | "folders"
+  on?: "notes" | "folders" | "account" | "export"
   id?: string
   /** Only requests for a list, with this in the address. */
   list?: string
@@ -26,7 +27,7 @@ interface Rule extends Match {
   fail: boolean
 }
 
-/** Behaves like the API in ../server, for signing in, notes and folders. */
+/** Behaves like the API in ../server. */
 export class FakeApi {
   /** Answers every request with this status, or not at all with "offline". */
   broken: number | "offline" | null = null
@@ -168,6 +169,22 @@ export class FakeApi {
       this.signOutEverywhere(person.sub)
       return answer(204)
     }
+    if (path === "/account") {
+      if (this.failsNext(method, "account"))
+        return refuse(500, "internal_error")
+      await deletePerson(person.sub)
+      for (const { id } of this.notesOf(person.sub)) this.notes.delete(id)
+      for (const { id } of this.foldersOf(person.sub)) this.folders.delete(id)
+      return answer(204)
+    }
+    if (path === "/export") {
+      if (this.failsNext(method, "export")) return refuse(500, "internal_error")
+      return route.fulfill({
+        headers: { "Access-Control-Allow-Origin": "http://localhost:3200" },
+        contentType: "application/zip",
+        body: this.zipOf(person.sub),
+      })
+    }
     if (!isData) return answer(200, { id: person.sub })
 
     const body = request.postDataJSON() as Body | null
@@ -248,6 +265,28 @@ export class FakeApi {
     return send(200, full(note))
   }
 
+  private failsNext(method: string, on: Match["on"]): boolean {
+    const index = this.rules.findIndex(
+      (rule) => rule.method === method && rule.on === on
+    )
+    return index >= 0 && this.rules.splice(index, 1)[0].fail
+  }
+
+  /** Unlike the real one, it does not care about equal names. */
+  private zipOf(owner: string): Buffer {
+    const files: Record<string, Uint8Array> = {}
+    for (const { title, content, folderId } of this.notesOf(owner)) {
+      let path = `${title}.md`
+      for (let id = folderId; id;) {
+        const folder = this.folders.get(id)!
+        path = `${folder.name}/${path}`
+        id = folder.parentId
+      }
+      files[path] = strToU8(content)
+    }
+    return Buffer.from(zipSync(files))
+  }
+
   /** Gives a status with the answer, or with the code of an error. */
   private changeFolder(
     owner: string,
@@ -298,11 +337,15 @@ export class FakeApi {
   private page(owner: string, query: URLSearchParams) {
     const pinned = query.get("pinned") === "true"
     const folderId = query.get("folderId")
+    const search = (query.get("q") ?? "").trim().toLowerCase()
     const start = Number(query.get("page")) * Number(query.get("limit"))
     const end = start + Number(query.get("limit"))
     const found = [...this.notes.values()]
       .filter((note) => note.owner === owner && note.pinned === pinned)
       .filter((note) => folderId === null || note.folderId === folderId)
+      .filter(({ title, content }) =>
+        [title, content].some((text) => text.toLowerCase().includes(search))
+      )
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
     return {
       items: found.slice(start, end).map(summary),

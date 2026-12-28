@@ -18,7 +18,7 @@ import { idsWithin } from "@/lib/folder-tree"
 import type { ListPlace } from "@/lib/use-address"
 import { type Dragged, dragProps, useDropTargets } from "@/lib/use-drag"
 import type { Folders } from "@/lib/use-folders"
-import { cn } from "@/lib/utils"
+import { cn, countOf } from "@/lib/utils"
 
 /** How long something has to be held over a folder to show what is in it. */
 const UNFOLD_DELAY = 700
@@ -33,9 +33,6 @@ const viewClass = (isOpen: boolean) =>
 const targetClass = (isTarget: boolean) =>
   cn("rounded-lg", isTarget && "ring-2 ring-primary/60 ring-inset")
 
-const count = (number: number, what: string) =>
-  `${number.toLocaleString("en-US")} ${what}${number === 1 ? "" : "s"}`
-
 /** The panel on the left. On phones, it slides over the list. */
 export function FolderPanel({
   open,
@@ -49,7 +46,8 @@ export function FolderPanel({
   onClose,
 }: {
   open: boolean
-  place: ListPlace
+  /** Null while there is a search, because then no folder is shown. */
+  place: ListPlace | null
   folders: Folders
   /** The folder that is being deleted. */
   busyId: string | null
@@ -78,8 +76,8 @@ export function FolderPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- "toggle" is new each time, but does the same
   }, [waitingId])
 
-  const isAll = place.view === "all" && place.folderId === null
-  const isStarred = place.view === "starred"
+  const isAll = place?.view === "all" && place.folderId === null
+  const isStarred = place?.view === "starred"
   return (
     <>
       {open && (
@@ -164,7 +162,7 @@ export function FolderPanel({
             <div className="mt-1">
               <FolderTree
                 nodes={folders.tree}
-                selectedId={place.folderId}
+                selectedId={place?.folderId ?? null}
                 unfolded={unfolded}
                 onToggle={toggle}
                 onSelect={(folderId) => onSelect({ view: "all", folderId })}
@@ -202,8 +200,8 @@ export function FolderPanel({
         </nav>
         {folders.list && folders.noteCount !== undefined && (
           <p className="border-t border-border px-4 py-2 text-center text-[11px] text-muted-foreground">
-            {count(folders.noteCount, "note")} ·{" "}
-            {count(folders.list.length, "folder")}
+            {countOf(folders.noteCount, "note")} ·{" "}
+            {countOf(folders.list.length, "folder")}
           </p>
         )}
       </aside>

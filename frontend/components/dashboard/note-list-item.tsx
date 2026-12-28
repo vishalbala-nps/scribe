@@ -1,4 +1,11 @@
-import { Folder, FolderInput, Loader2, Star, Trash2 } from "lucide-react"
+import {
+  Download,
+  Folder,
+  FolderInput,
+  Loader2,
+  Star,
+  Trash2,
+} from "lucide-react"
 import { memo } from "react"
 import {
   ContextMenu,
@@ -26,6 +33,7 @@ export const NoteListItem = memo(function NoteListItem({
   onOpen,
   onStar,
   onMove,
+  onDownload,
   onDelete,
 }: {
   note: NoteSummary
@@ -38,6 +46,7 @@ export const NoteListItem = memo(function NoteListItem({
   onOpen: (note: NoteSummary) => void
   onStar: (note: NoteSummary) => void
   onMove: (note: NoteSummary) => void
+  onDownload: (note: NoteSummary) => void
   onDelete: (note: NoteSummary) => void
 }) {
   return (
@@ -93,6 +102,10 @@ export const NoteListItem = memo(function NoteListItem({
         <ContextMenuItem onSelect={() => onMove(note)} className="gap-2">
           <FolderInput className="size-4" />
           Move to…
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => onDownload(note)} className="gap-2">
+          <Download className="size-4" />
+          Download as .md
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem

@@ -5,13 +5,27 @@ const sdk = vi.hoisted(() => ({
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
   sendPasswordResetEmail: vi.fn(),
-  GoogleAuthProvider: class {},
+  reauthenticateWithCredential: vi.fn(),
+  reauthenticateWithPopup: vi.fn(),
+  browserPopupRedirectResolver: {},
+  EmailAuthProvider: { PROVIDER_ID: "password", credential: vi.fn() },
+  GoogleAuthProvider: class {
+    setCustomParameters() {}
+  },
 }))
 vi.mock("firebase/auth", () => sdk)
-vi.mock("@/lib/auth/firebase", () => ({ firebaseAuth: () => ({}) }))
+vi.mock("@/lib/auth/firebase", () => ({
+  firebaseAuth: () => ({ currentUser: { email: "ada@example.test" } }),
+}))
 vi.stubGlobal("window", { location: { origin: "http://localhost:3000" } })
 
-const { signIn, signInWithGoogle, sendResetLink } = await import("@/lib/auth")
+const {
+  confirmWithGoogle,
+  confirmWithPassword,
+  signIn,
+  signInWithGoogle,
+  sendResetLink,
+} = await import("@/lib/auth")
 
 const fail = (code: string) => new FirebaseError(`auth/${code}`, "secret text")
 
@@ -64,4 +78,22 @@ it("a reset link for an unknown email looks like any other", async () => {
   await expect(sendResetLink("ada@example.test")).resolves.toBeUndefined()
   sdk.sendPasswordResetEmail.mockRejectedValue(fail("too-many-requests"))
   await expect(sendResetLink("ada@example.test")).rejects.toThrow("Too many")
+})
+
+it("says that only the password is wrong if the email is known", async () => {
+  for (const code of ["wrong-password", "invalid-credential"]) {
+    sdk.reauthenticateWithCredential.mockRejectedValue(fail(code))
+    await expect(confirmWithPassword("x")).rejects.toThrow(
+      "This password is wrong."
+    )
+  }
+  sdk.reauthenticateWithCredential.mockRejectedValue(fail("too-many-requests"))
+  await expect(confirmWithPassword("x")).rejects.toThrow("wait a few minutes")
+})
+
+it("confirms nothing if Google's window was closed or shows somebody else", async () => {
+  sdk.reauthenticateWithPopup.mockRejectedValue(fail("popup-closed-by-user"))
+  expect(await confirmWithGoogle()).toBe(false)
+  sdk.reauthenticateWithPopup.mockRejectedValue(fail("user-mismatch"))
+  await expect(confirmWithGoogle()).rejects.toThrow("another Google account")
 })

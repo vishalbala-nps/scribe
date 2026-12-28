@@ -75,5 +75,49 @@ test("a blocked window is explained", async ({ page }) => {
   })
   await openDialog(page, "Sign in")
   await page.getByRole("button", { name: "Continue with Google" }).click()
-  await expect(problem(page)).toContainText("Allow pop-ups")
+  await expect(problem(page)).toContainText("allow pop-ups")
+})
+
+test("whoever only has Google confirms with it before deleting the account", async ({
+  page,
+  context,
+}) => {
+  const api = new FakeApi()
+  await api.on(context)
+  const scripts: string[] = []
+  page.on("request", (request) => {
+    if (/google\.com|gstatic\.com/.test(request.url()))
+      scripts.push(request.url())
+  })
+  const email = newEmail()
+  await openDialog(page, "Sign in")
+  const button = dialog(page, "Sign in").getByRole("button", {
+    name: "Continue with Google",
+  })
+  await chooseAccount(page, () => button.click(), email)
+  await expect(page.getByText(email)).toBeVisible()
+
+  // The dashboard asks Google for nothing until it is needed.
+  scripts.length = 0
+  await page.reload()
+  await page.getByRole("button", { name: email }).click()
+  await page.getByRole("menuitem", { name: "Settings" }).click()
+  await expect(page.getByText("no Scribe password to change")).toBeVisible()
+  await page.getByRole("button", { name: "Delete account" }).click()
+  const form = dialog(page, "Delete your account?")
+  await expect(form.getByLabel("Password")).toHaveCount(0)
+  expect(scripts).toEqual([])
+
+  const remove = () =>
+    form.getByRole("button", { name: "Delete account" }).click()
+  // Another Google account is refused.
+  await chooseAccount(page, remove, newEmail())
+  await expect(problem(page)).toContainText("another Google account")
+  expect(api.requests).not.toContain("DELETE /account")
+
+  const opened = page.waitForEvent("popup")
+  await remove()
+  await (await opened).getByText(email).first().click()
+  await expect(page).toHaveURL("/")
+  expect(api.requests).toContain("DELETE /account")
 })

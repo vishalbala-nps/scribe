@@ -10,6 +10,8 @@ export interface ListPlace {
   folderId: string | null
 }
 
+export const ALL_NOTES: ListPlace = { view: "all", folderId: null }
+
 export interface Place extends ListPlace {
   /** The open note, or null for only the list. */
   noteId: string | null

@@ -23,9 +23,11 @@ const MESSAGES: Record<string, string> = {
   "too-many-requests":
     "Too many attempts. Please wait a few minutes and try again.",
   "popup-blocked":
-    "Your browser blocked Google's window. Allow pop-ups for this page and try again.",
+    "Your browser blocked Google's window. Please try again. If that does not help, allow pop-ups for this page.",
   "account-exists-with-different-credential":
     "There is already an account with this email. Sign in with your password.",
+  "user-mismatch":
+    "This is another Google account. Please choose the one you are signed in with.",
   "expired-action-code": BAD_LINK,
   "invalid-action-code": BAD_LINK,
 }

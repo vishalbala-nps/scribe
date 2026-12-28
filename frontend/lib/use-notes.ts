@@ -33,7 +33,7 @@ export type LoadedNote = Note & { loaded: number }
 type List = InfiniteData<NotePage, number>
 
 const LISTS = ["notes"]
-const listKey = (filter: NoteFilter) => [...LISTS, filter]
+const listKey = (filter: NoteFilter) => ["notes", filter] as const
 const NOTES = ["note"]
 const noteKey = (id: string) => [...NOTES, id]
 
@@ -42,7 +42,8 @@ let loads = 0
 
 /**
  * Starred notes and all others are two lists, so both can be loaded in pages. Each
- * folder has two lists of its own.
+ * folder and each search has two lists of its own. So a late answer to an old search
+ * can never be shown as the result of a new one.
  */
 const listOptions = (filter: NoteFilter) =>
   infiniteQueryOptions({
@@ -52,10 +53,23 @@ const listOptions = (filter: NoteFilter) =>
     initialPageParam: 0,
     getNextPageParam: (last: NotePage, _, page) =>
       last.hasMore ? page + 1 : undefined,
+    // The results of one search stay on screen until those of the next are there.
+    placeholderData: (before, query) =>
+      filter.search && query?.queryKey[1].search ? before : undefined,
+    // Nobody comes back to "ja" on the way to "java".
+    ...(filter.search && { gcTime: 30_000 }),
   })
 
-const belongsTo = (note: NoteSummary, { pinned, folderId }: NoteFilter) =>
-  note.pinned === pinned && (folderId === null || note.folderId === folderId)
+function belongsTo(note: NoteSummary, filter: NoteFilter, list: List): boolean {
+  if (note.pinned !== filter.pinned) return false
+  // Only the API knows what a search finds. What it has found stays, also while
+  // somebody changes the text.
+  if (filter.search) return has(list, note.id)
+  return filter.folderId === null || note.folderId === filter.folderId
+}
+
+const has = (list: List, id: string) =>
+  list.pages.some(({ items }) => items.some((note) => note.id === id))
 
 /**
  * The notes of a list, the newest edit first, with the text that is on screen
@@ -95,12 +109,24 @@ function withNote(list: List, note: NoteSummary): List {
   }
 }
 
-/** The notes of a folder or of all folders, and everything that changes them. */
-export function useNotes(autosave: Autosave, folderId: string | null) {
+/**
+ * The notes of a folder or of all folders, and everything that changes them. With a
+ * search, what it finds in all folders.
+ */
+export function useNotes(
+  autosave: Autosave,
+  openFolderId: string | null,
+  search: string
+) {
+  const folderId = search ? null : openFolderId
   useAutosaveStatus(autosave)
   const client = useQueryClient()
-  const starred = useInfiniteQuery(listOptions({ pinned: true, folderId }))
-  const others = useInfiniteQuery(listOptions({ pinned: false, folderId }))
+  const starred = useInfiniteQuery(
+    listOptions({ pinned: true, folderId, search })
+  )
+  const others = useInfiniteQuery(
+    listOptions({ pinned: false, folderId, search })
+  )
 
   // People star few notes, and all of them are shown at the top.
   const { hasNextPage, isFetching, isError, fetchNextPage } = starred
@@ -155,7 +181,7 @@ export function useNotes(autosave: Autosave, folderId: string | null) {
     (note: NoteSummary, options?: { reload: boolean }) =>
       changeLists((list, filter) => {
         const rest = without(list, ({ id }) => id === note.id)
-        return belongsTo(note, filter) ? withNote(rest, note) : rest
+        return belongsTo(note, filter, list) ? withNote(rest, note) : rest
       }, options),
     [changeLists]
   )
@@ -340,7 +366,7 @@ export function useNotes(autosave: Autosave, folderId: string | null) {
   const firstOf = useCallback(
     async ({ view, folderId }: ListPlace) => {
       for (const pinned of view === "starred" ? [true] : [true, false]) {
-        const options = listOptions({ pinned, folderId })
+        const options = listOptions({ pinned, folderId, search: "" })
         await client.infiniteQuery({ ...options, staleTime: "static" })
         const [first] = itemsOf(client.getQueryData(options.queryKey), autosave)
         if (first) return first.id
@@ -358,6 +384,12 @@ export function useNotes(autosave: Autosave, folderId: string | null) {
     [forget]
   )
 
+  /** After many notes were added at once. */
+  const reload = useCallback(() => {
+    void client.invalidateQueries({ queryKey: LISTS })
+    void reloadFolders(client)
+  }, [client])
+
   const lists = [starred, others]
   return {
     starred: starredItems,
@@ -366,6 +398,8 @@ export function useNotes(autosave: Autosave, folderId: string | null) {
     isLoading: lists.some((list) => list.isPending),
     /** Nothing could be loaded. */
     hasFailed: lists.some((list) => list.isError && !list.data),
+    /** These are still the results of the search before. */
+    isOld: lists.some((list) => list.isPlaceholderData),
     /** The notes on screen are right, but some can be missing. */
     isIncomplete: lists.some((list) => list.isError && list.data),
     isFetching: lists.some((list) => list.isFetching),
@@ -391,6 +425,7 @@ export function useNotes(autosave: Autosave, folderId: string | null) {
     flushFolders,
     forgetFolders,
     firstOf,
+    reload,
   }
 }
 

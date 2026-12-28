@@ -13,28 +13,41 @@ export { ApiError } from "./errors"
 
 /** How long a request may take. Without an answer, it counts as failed. */
 const TIMEOUT = 30_000
+/** The same for a large download, which counts until its last byte. */
+const DOWNLOAD_TIMEOUT = 10 * 60_000
 
 /** Only for functions like the ones below, and for those in lib/data. */
 export const api = createClient<paths>({
   baseUrl: setting("NEXT_PUBLIC_API_URL"),
-  fetch: sendAsPerson,
+  fetch: (request) => sendAsPerson(request, TIMEOUT),
   // The browser would otherwise keep a copy of somebody's notes.
   cache: "no-store",
 })
 
 /** Adds the token. If it is refused, tries once more with a new one. */
-async function sendAsPerson(request: Request): Promise<Response> {
+async function sendAsPerson(
+  request: Request,
+  timeout: number
+): Promise<Response> {
   // The text of a request can only be sent once.
   const secondTry = request.clone()
-  const response = await sendWith(request, await getToken())
+  const response = await sendWith(request, await getToken(), timeout)
   // 403: the email was confirmed after this token was made.
   if (response.status !== 401 && response.status !== 403) return response
-  return sendWith(secondTry, await getToken(true))
+  return sendWith(secondTry, await getToken(true), timeout)
 }
 
-function sendWith(request: Request, token: string): Promise<Response> {
+/** For requests with a large answer, as their "fetch". */
+export const sendSlowly = (request: Request) =>
+  sendAsPerson(request, DOWNLOAD_TIMEOUT)
+
+function sendWith(
+  request: Request,
+  token: string,
+  timeout: number
+): Promise<Response> {
   request.headers.set("Authorization", `Bearer ${token}`)
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT)])
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeout)])
   return fetch(request, { signal })
 }
 

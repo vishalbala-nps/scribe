@@ -93,7 +93,7 @@ it("a note that does not exist is null, and a problem is an error", async () => 
   await expect(openNote(ID)).rejects.toMatchObject({ problem: "unknown" })
   await expect(deleteNote(ID)).rejects.toMatchObject({ problem: "unknown" })
   await expect(
-    listNotes({ pinned: false, folderId: null, page: 0 })
+    listNotes({ pinned: false, folderId: null, search: "", page: 0 })
   ).rejects.toThrow()
 })
 

@@ -22,7 +22,7 @@ const API = "http://localhost:3299"
 /** What each page may connect to, and show in a frame. */
 const pages: Record<string, { connect: string; frame: string }> = {
   "/": { connect: `'self' ${FIREBASE}`, frame: FIREBASE },
-  "/dashboard": { connect: `'self' ${FIREBASE} ${API}`, frame: "'none'" },
+  "/dashboard": { connect: `'self' ${FIREBASE} ${API}`, frame: FIREBASE },
   "/auth/action": { connect: `'self' ${FIREBASE} ${API}`, frame: "'none'" },
   "/privacy": { connect: "'self'", frame: "'none'" },
   "/terms": { connect: "'self'", frame: "'none'" },
