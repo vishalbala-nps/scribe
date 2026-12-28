@@ -84,10 +84,10 @@ export async function signUp(
 ) {
   await openDialog(page, "Get started")
   const form = dialog(page, "Create an account")
+  await form.getByLabel("Name").fill("Ada Lovelace")
   await form.getByLabel("Email").fill(email)
   await form.getByLabel("Password", { exact: true }).fill(password)
   await form.getByLabel("Confirm password").fill(again)
-  await form.getByLabel("Name").fill("Ada Lovelace")
   await form.getByRole("button", { name: "Create account" }).click()
 }
 

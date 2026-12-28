@@ -32,22 +32,28 @@ export function SignUpDialog({
   )
 }
 
+/**
+ * Stricter than the browser, which already accepts "ada@example". Otherwise, the
+ * passwords would appear in the middle of typing.
+ */
+const EMAIL = "[^\\s@]+@[^\\s@]+\\.[^\\s@]+"
+const isEmail = (text: string) => new RegExp(`^${EMAIL}$`).test(text)
+
 /** On its own, so that closing the dialog forgets what was typed. */
 function SignUpForm({ onSignIn }: { onSignIn: () => void }) {
-  const [password, setPassword] = useState("")
-  const [confirm, setConfirm] = useState("")
-  // Whoever types a password has chosen to use an email address. The second
-  // password and the name then take the place of the other choices. Google knows
-  // the name already.
-  const withEmail = password !== ""
+  // Whoever types an email address has decided against Google. The passwords then
+  // take the place of the other choices.
+  const [withEmail, setWithEmail] = useState(false)
   const { busy, error, submit, google } = useSignIn(async (form) => {
+    const [name, email, password, confirm] = [
+      "name",
+      "email",
+      "password",
+      "confirm",
+    ].map((field) => String(form.get(field)))
     const problem = passwordProblem(password, confirm)
     if (problem) throw new AuthError(problem)
-    const sent = await signUp(
-      String(form.get("email")),
-      password,
-      String(form.get("name"))
-    )
+    const sent = await signUp(email, password, name)
     // The dashboard asks to confirm the email first.
     await goTo(sent ? "/dashboard" : "/dashboard?unsent")
   })
@@ -57,38 +63,36 @@ function SignUpForm({ onSignIn }: { onSignIn: () => void }) {
       {/* "post" keeps the password out of the address if the browser sends it. */}
       <form method="post" onSubmit={submit} className="space-y-3">
         <FormField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          placeholder="you@example.com"
+          label="Name"
+          name="name"
+          autoComplete="name"
+          placeholder="Your name"
+          maxLength={MAX_NAME_LENGTH}
         />
         <div>
-          <PasswordField
-            autoComplete="new-password"
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value)
-              if (event.target.value === "") setConfirm("")
+          <FormField
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            pattern={EMAIL}
+            title="For example you@example.com"
+            onChange={({ target: { value } }) => {
+              // Stays open while somebody corrects the address.
+              if (isEmail(value)) setWithEmail(true)
+              else if (value === "") setWithEmail(false)
             }}
           />
           <Collapse open={withEmail}>
             <div className="space-y-3 pt-3 pb-1">
+              <PasswordField autoComplete="new-password" />
               <FormField
                 label="Confirm password"
                 name="confirm"
                 type="password"
                 autoComplete="new-password"
                 placeholder="••••••••"
-                value={confirm}
-                onChange={(event) => setConfirm(event.target.value)}
-              />
-              <FormField
-                label="Name"
-                name="name"
-                autoComplete="name"
-                placeholder="Your name"
-                maxLength={MAX_NAME_LENGTH}
               />
             </div>
           </Collapse>
