@@ -215,8 +215,8 @@ export function useNotes(autosave: Autosave) {
     (id: string, patch: NotePatch) => {
       const note = cached(id)
       if (!note) return
-      const { title, content, folderId: folder, updatedAt } = note
-      autosave.edit(id, patch, { title, content, folder }, updatedAt)
+      const { title, content, folderId: folder } = note
+      autosave.edit(id, patch, { title, content, folder })
     },
     [autosave, cached]
   )

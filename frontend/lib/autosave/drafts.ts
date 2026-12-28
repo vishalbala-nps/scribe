@@ -11,8 +11,6 @@ export interface Draft {
   changed: (keyof NoteText)[]
   /** The folder the note was in. */
   folder: string | null
-  /** The note's saved time when these edits began. */
-  base: string
   writtenAt: number
 }
 
@@ -34,7 +32,6 @@ function isDraft(value: unknown): value is Draft {
     typeof draft.text.content === "string" &&
     Array.isArray(draft.changed) &&
     (draft.folder === null || typeof draft.folder === "string") &&
-    typeof draft.base === "string" &&
     typeof draft.writtenAt === "number"
   )
 }

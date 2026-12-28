@@ -18,7 +18,7 @@ const WORDING: Record<RecoveryKind, { explanation: string; keep: string }> = {
   },
   copy: {
     explanation:
-      "This text may not have been saved, and the note has been changed since. You can keep this text as a separate note.",
+      "This text may not have been saved, and there is newer text of the same note. You can keep this text as a separate note.",
     keep: "Save as a copy",
   },
   new: {

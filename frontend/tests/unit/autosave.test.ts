@@ -7,7 +7,6 @@ import {
 } from "@/lib/autosave/autosave"
 import { DraftStore } from "@/lib/autosave/drafts"
 
-const BASE = "2026-01-01T00:00:00Z"
 const SAVED = { savedAt: "2026-01-02T00:00:00Z" }
 
 /** A save function whose answers the test decides, one call at a time. */
@@ -37,7 +36,7 @@ function setup() {
   const leftovers = async () =>
     (await new DraftStore("user").claimLeftovers()).drafts
   const type = (id: string, patch: NotePatch) =>
-    autosave.edit(id, patch, { title: "T", content: "C", folder: "f7" }, BASE)
+    autosave.edit(id, patch, { title: "T", content: "C", folder: "f7" })
   return { autosave, calls, leftovers, type }
 }
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -212,8 +211,8 @@ describe("what others can see", () => {
     expect(autosave.textOf("n1")).toBeUndefined()
   })
 
-  it("tells what was saved, and uses the time of the API from then on", async () => {
-    const { autosave, calls, leftovers, type } = setup()
+  it("tells what was saved, and at what time by the API", async () => {
+    const { autosave, calls, type } = setup()
     const saved = vi.fn()
     autosave.onSaved(saved)
     type("n1", { title: "a" })
@@ -225,7 +224,6 @@ describe("what others can see", () => {
       { title: "a" },
       SAVED.savedAt
     )
-    expect(await leftovers()).toMatchObject([{ base: SAVED.savedAt }])
   })
 })
 
@@ -277,7 +275,6 @@ describe("drafts", () => {
         text: { title: "a", content: "C" },
         changed: ["title"],
         folder: "f7",
-        base: BASE,
       },
     ])
     await wait(2000)
@@ -313,7 +310,6 @@ describe("drafts", () => {
       text: { title: "", content: "" },
       changed: [],
       folder: null,
-      base: BASE,
       writtenAt: 0,
     })
     type("n1", { title: "a" })

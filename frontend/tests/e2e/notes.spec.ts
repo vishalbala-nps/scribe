@@ -546,7 +546,6 @@ test.describe("unsaved text", () => {
             text: { title: "Mine", content: "my text" },
             changed: ["title", "content"],
             folder: null,
-            base: "2020-01-01T00:00:00Z",
             writtenAt: 1,
           })
         ),
@@ -609,23 +608,17 @@ test.describe("unsaved text", () => {
     await item(page, /Beta/).click()
     await expect(title(page)).toHaveAttribute("maxlength", "500")
     await page.evaluate(
-      ([person, id, content, base]) =>
+      ([person, id, content]) =>
         localStorage.setItem(
           `scribe-draft:${person}:closed-tab:${id}`,
           JSON.stringify({
             text: { title: "Alpha", content },
             changed: ["content"],
             folder: null,
-            base,
             writtenAt: 1,
           })
         ),
-      [
-        ada.id,
-        api.notesOf(ada.id)[1].id,
-        `${long}!`,
-        api.notesOf(ada.id)[1].updatedAt,
-      ] as const
+      [ada.id, api.notesOf(ada.id)[1].id, `${long}!`] as const
     )
     await page.reload()
     await page

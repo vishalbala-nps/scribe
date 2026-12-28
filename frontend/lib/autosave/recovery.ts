@@ -2,8 +2,8 @@ import type { LeftoverDraft, NoteText } from "@/lib/autosave/drafts"
 import type { Note } from "@/lib/data/notes"
 
 /**
- * - restore: the note is as it was when the draft began.
- * - copy: the note was changed since, so it must not be overwritten.
+ * - restore: the text goes back into its note, also if another device changed it.
+ * - copy: this browser has newer text of the note, which must not be overwritten.
  * - new: the note no longer exists.
  */
 export type RecoveryKind = "restore" | "copy" | "new"
@@ -17,10 +17,6 @@ export interface RecoveryItem {
   changed: (keyof NoteText)[]
   /** Where the note is, or was when the draft was written. */
   folder: string | null
-}
-
-function sameTime(a: string, b: string) {
-  return new Date(a).getTime() === new Date(b).getTime()
 }
 
 /**
@@ -38,22 +34,20 @@ export function planRecovery(
   const offer: RecoveryItem[] = []
   const alreadySaved: string[] = []
   const seen = new Set<string>()
-  for (const { key, noteId, text, changed, base, folder } of drafts) {
+  for (const { key, noteId, text, changed, folder } of drafts) {
     const note = notes.get(noteId)
     if (note === undefined) continue
+    const isNewest = !seen.has(noteId)
+    seen.add(noteId)
     if (note && changed.every((part) => note[part] === text[part])) {
       alreadySaved.push(key)
       continue
     }
-    // Two tabs can leave a draft of the same note. Only the newest may replace
-    // the note's text, or restoring the second would undo the first.
-    const canRestore =
-      note &&
-      sameTime(note.updatedAt, base) &&
-      !seen.has(noteId) &&
-      !isEdited(noteId)
+    // A draft that could not be checked is kept, so the next page can leave a
+    // second one of the same note. Only the newest may replace the note's text,
+    // or restoring the older one would undo it.
+    const canRestore = isNewest && !isEdited(noteId)
     const kind = !note ? "new" : canRestore ? "restore" : "copy"
-    seen.add(noteId)
     offer.push({
       key,
       noteId,

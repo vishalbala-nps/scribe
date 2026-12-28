@@ -250,46 +250,46 @@ test("several unsaved notes are offered one after another", async ({
   await expect.poll(() => api.note(b.id)?.title).toBe("Beta two")
 })
 
-test("a draft never overwrites a note that changed elsewhere", async ({
+test("of two drafts of a note, only the newest can replace its text", async ({
   page,
   api,
   ada,
 }) => {
-  const note = api.addNote(ada.id, {
-    title: "Alpha",
-    content: "a",
-  })
+  const note = api.addNote(ada.id, { title: "Alpha", content: "a" })
   await signIn(page, ada.email)
   await open(page, /Alpha/)
   await editor(page).waitFor()
   await page.evaluate(
     ([userId, id]) => {
-      localStorage.setItem(
-        `scribe-draft:${userId}:closed-tab:${id}`,
-        JSON.stringify({
-          text: { title: "Mine", content: "my text" },
-          changed: ["title", "content"],
-          folder: null,
-          base: "2020-01-01T00:00:00.000Z",
-          writtenAt: 1,
-        })
-      )
+      for (const [tab, title, writtenAt] of [
+        ["tab-1", "Older", 1],
+        ["tab-2", "Newest", 2],
+      ] as const) {
+        localStorage.setItem(
+          `scribe-draft:${userId}:${tab}:${id}`,
+          JSON.stringify({
+            text: { title, content: "a" },
+            changed: ["title"],
+            folder: null,
+            writtenAt,
+          })
+        )
+      }
     },
     [ada.id, note.id] as const
   )
   await page.reload()
 
   const dialog = page.getByRole("alertdialog")
-  await expect(
-    dialog.getByRole("button", { name: "Save as a copy" })
-  ).toBeVisible()
+  await expect(dialog).toContainText("Newest")
+  await dialog.getByRole("button", { name: "Restore" }).click()
+  await expect(dialog).toContainText("Older")
   await expect(dialog.getByRole("button", { name: "Restore" })).toBeHidden()
   await dialog.getByRole("button", { name: "Save as a copy" }).click()
   await expect(dialog).toBeHidden()
-  expect(api.notesOf(ada.id)).toMatchObject([
-    { title: "Alpha", content: "a" },
-    { title: "Mine", content: "my text" },
-  ])
+  await expect
+    .poll(() => api.notesOf(ada.id).map((note) => note.title))
+    .toEqual(["Newest", "Older"])
 })
 
 test("text in a note that was deleted elsewhere can be kept", async ({

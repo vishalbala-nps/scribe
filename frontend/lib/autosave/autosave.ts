@@ -44,8 +44,6 @@ interface Entry {
   timer: ReturnType<typeof setTimeout> | null
   failures: number
   problem: SaveProblem | null
-  /** When the note was last saved, as far as this tab knows. */
-  base: string
 }
 
 /**
@@ -74,8 +72,7 @@ export class Autosave {
   edit(
     id: string,
     patch: NotePatch,
-    current: NoteText & { folder: string | null },
-    base: string
+    current: NoteText & { folder: string | null }
   ) {
     let entry = this.entries.get(id)
     if (!entry) {
@@ -89,7 +86,6 @@ export class Autosave {
         timer: null,
         failures: 0,
         problem: null,
-        base,
       }
       this.entries.set(id, entry)
     }
@@ -191,7 +187,6 @@ export class Autosave {
     if (typeof result === "object") {
       entry.failures = 0
       entry.problem = null
-      entry.base = result.savedAt
       if (!entry.pending) {
         this.entries.delete(id)
         this.savedIds.add(id)
@@ -307,12 +302,12 @@ export class Autosave {
     if (this.draftTimer) clearTimeout(this.draftTimer)
     this.draftTimer = null
     const writtenAt = Date.now()
-    for (const [id, { sending, pending, text, folder, base }] of this.entries) {
+    for (const [id, { sending, pending, text, folder }] of this.entries) {
       const changed = Object.keys({
         ...sending,
         ...pending,
       }) as (keyof NoteText)[]
-      this.drafts.write(id, { text, changed, folder, base, writtenAt })
+      this.drafts.write(id, { text, changed, folder, writtenAt })
     }
     for (const id of this.savedIds) this.drafts.remove(id)
   }
