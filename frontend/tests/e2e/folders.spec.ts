@@ -61,10 +61,10 @@ test.describe("the tree", () => {
     await expect(item(page, /Rome/)).toContainText("Trips")
     await folder(page, "Trips").click()
     await expect(heading(page, "Trips")).toBeVisible()
-    await expect.poll(() => titles(page)).toEqual(["Rome", "Oslo"])
+    await expect.poll(() => titles(page)).toEqual(["Oslo", "Rome"])
     await expect(item(page, /Rome/)).not.toContainText("Trips")
     // Next to the list, its first note is opened.
-    await expect(title(page)).toHaveValue("Rome")
+    await expect(title(page)).toHaveValue("Oslo")
     // Notes in subfolders are not shown.
     await folder(page, "Work").click()
     await expect.poll(() => titles(page)).toEqual(["Plan"])
@@ -165,7 +165,9 @@ test.describe("the open note", () => {
     await moveTo(page, "Work")
     await expect(path(page, "Work")).toHaveText("Work")
 
-    await panel(page).getByRole("button", { name: "Starred" }).click()
+    await panel(page)
+      .getByRole("button", { name: "Starred", exact: true })
+      .click()
     await panel(page).getByRole("button", { name: "All Notes" }).click()
     await item(page, /Loose/).click()
     await expect(path(page, "My Notes")).toBeVisible()
@@ -399,7 +401,7 @@ test.describe("moving a note", () => {
 
     await choose(page, item(page, /Alpha/), "Move to")
     // The list is right at once, not only after it was loaded again.
-    api.holdNext({ method: "GET", list: "pinned=false" })
+    api.holdNext({ method: "GET", list: "page=0" })
     await moveTo(page, "Home")
     await expect.poll(api.held).toBe(1)
     await expect.poll(() => titles(page)).toEqual(["Beta"])
@@ -484,7 +486,7 @@ test.describe("moving a note", () => {
     await folder(page, "Work").click()
     await expect(title(page)).toHaveValue("Alpha")
     Object.assign(api.note(id)!, { folderId: home.id })
-    api.holdNext({ method: "GET", list: "pinned=false" })
+    api.holdNext({ method: "GET", list: "page=0" })
     await title(page).fill("Alpha two")
     await expect.poll(api.held).toBe(1)
     await expect(page.getByText("No notes in this folder yet")).toBeVisible()
@@ -781,7 +783,7 @@ test.describe("an answer that comes late", () => {
     /** Asks for everything again, and stops the answers. */
     async function refresh() {
       api.holdNext({ method: "GET", on: "folders" })
-      api.holdNext({ method: "GET", list: "pinned=false" })
+      api.holdNext({ method: "GET", list: "page=0" })
       await page.clock.fastForward(60_000)
       await page.evaluate(() =>
         document.dispatchEvent(new Event("visibilitychange", { bubbles: true }))

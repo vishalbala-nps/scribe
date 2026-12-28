@@ -1,4 +1,4 @@
-import { Loader2, Plus, Star } from "lucide-react"
+import { Loader2, Plus } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useRef } from "react"
 import {
   type FolderAction,
@@ -61,38 +61,13 @@ export function NoteList({
   const isSearch = search.term !== ""
   // A search looks in all notes, no matter what was open before.
   const { view, folderId } = isSearch ? ALL_NOTES : place
-  const others = view === "all" ? notes.others : []
-  const hasMore = view === "all" && notes.hasMore
+  const { items, hasMore } = notes
   const path = pathTo(folders.list ?? [], folderId)
   const folder = path.at(-1)
   // Also if it belongs to somebody else. The API does not tell the difference.
   const isUnknown =
     folderId !== null && folderId !== ROOT && !!folders.list && !folder
-  const count = notes.starred.length + others.length
-
-  const group = (label: ReactNode, items: NoteSummary[]) => (
-    <>
-      <p className="flex items-center gap-1 px-4 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground">
-        {label}
-      </p>
-      {items.map((note) => (
-        <NoteListItem
-          key={note.id}
-          note={note}
-          active={note.id === openId}
-          busy={note.id === busyId}
-          folderName={
-            folderId === null ? folders.nameOf(note.folderId) : undefined
-          }
-          onOpen={onOpen}
-          onStar={onStar}
-          onMove={onMove}
-          onDownload={onDownload}
-          onDelete={onDelete}
-        />
-      ))}
-    </>
-  )
+  const count = items.length
 
   return (
     <section
@@ -214,16 +189,30 @@ export function NoteList({
                         : "No notes in this folder yet"}
               </p>
             )}
-            {notes.starred.length > 0 &&
-              group(
-                <>
-                  <Star className="size-3 fill-yellow-500 text-yellow-500" />
-                  Starred
-                </>,
-                notes.starred
-              )}
-            {groupByDate(others).map(({ label, notes }) => (
-              <div key={label}>{group(label, notes)}</div>
+            {groupByDate(items).map(({ label, notes }) => (
+              <Fragment key={label}>
+                <p className="px-4 pt-3 pb-1 text-[11px] font-semibold text-muted-foreground">
+                  {label}
+                </p>
+                {notes.map((note) => (
+                  <NoteListItem
+                    key={note.id}
+                    note={note}
+                    active={note.id === openId}
+                    busy={note.id === busyId}
+                    folderName={
+                      folderId === null
+                        ? folders.nameOf(note.folderId)
+                        : undefined
+                    }
+                    onOpen={onOpen}
+                    onStar={onStar}
+                    onMove={onMove}
+                    onDownload={onDownload}
+                    onDelete={onDelete}
+                  />
+                ))}
+              </Fragment>
             ))}
             {notes.isIncomplete ? (
               <div className="space-y-2 p-4 text-center">

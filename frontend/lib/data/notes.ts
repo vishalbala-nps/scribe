@@ -39,7 +39,8 @@ export const MAX_SEARCH_LENGTH = 200
 
 /** Which notes a list has. The folder can be ROOT, and null means all folders. */
 export interface NoteFilter {
-  pinned: boolean
+  /** Only notes with a star. */
+  starred: boolean
   folderId: string | null
   /** Only notes with this in their title or text. Empty means all. */
   search: string
@@ -47,13 +48,13 @@ export interface NoteFilter {
 
 /** The newest edit first. The first page is 0. */
 export async function listNotes(
-  { pinned, folderId, search, page }: NoteFilter & { page: number },
+  { starred, folderId, search, page }: NoteFilter & { page: number },
   signal?: AbortSignal
 ): Promise<NotePage> {
   const query = {
-    pinned,
     page,
     limit: PAGE_SIZE,
+    ...(starred && { pinned: true }),
     ...(folderId !== null && { folderId }),
     ...(search && { q: search }),
   }

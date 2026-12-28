@@ -20,7 +20,7 @@ const daysAgo = (days: number) =>
   new Date(Date.now() - days * day).toISOString()
 
 test.describe("the list", () => {
-  test("shows starred notes first, then the newest edit", async ({
+  test("shows the newest edit first, and marks starred notes", async ({
     page,
     api,
     ada,
@@ -36,16 +36,21 @@ test.describe("the list", () => {
     await signIn(page, ada.email)
     await expect(item(page, /Now/)).toBeVisible()
     expect(await titles(page)).toEqual([
-      "Old star",
       "Now",
       "Last week",
       "Older",
+      "Old star",
     ])
+    const stars = list(page).getByRole("img", { name: "Starred" })
+    await expect(stars).toHaveCount(1)
+    await expect(item(page, /Old star/).getByRole("img")).toBeVisible()
     await expect(list(page)).toContainText("4 notes")
 
-    await page.getByRole("button", { name: "Starred" }).click()
+    await page.getByRole("button", { name: "Starred", exact: true }).click()
     await expect(page).toHaveURL(/view=starred/)
-    expect(await titles(page)).toEqual(["Old star"])
+    await expect.poll(() => titles(page)).toEqual(["Old star"])
+    // Next to the list, its first note is opened.
+    await expect(title(page)).toHaveValue("Old star")
   })
 
   test("loads more while scrolling, without the texts, and none is missing", async ({
@@ -95,7 +100,7 @@ test.describe("the list", () => {
     ada,
   }) => {
     api.addNote(ada.id, { title: "Alpha" })
-    api.failNext({ method: "GET", list: "pinned=false" })
+    api.failNext({ method: "GET", list: "page=0" })
     await signIn(page, ada.email)
     await expect(problem(page)).toContainText("could not be loaded")
     await expect(page.getByText("No notes yet")).toBeHidden()
@@ -158,7 +163,7 @@ test.describe("an answer that comes late", () => {
     await signIn(page, ada.email)
     await item(page, /Alpha/).click()
     await expect(title(page)).toHaveValue("Alpha")
-    api.holdNext({ method: "GET", list: "pinned=false" })
+    api.holdNext({ method: "GET", list: "page=0" })
     await refresh(page, api)
     await title(page).fill("Alpha two")
     await page.clock.fastForward(2500)
@@ -180,15 +185,15 @@ test.describe("an answer that comes late", () => {
     await item(page, /Alpha/).click()
     await expect(title(page)).toHaveValue("Alpha")
 
-    api.holdNext({ method: "GET", list: "pinned=false" })
+    api.holdNext({ method: "GET", list: "page=0" })
     await refresh(page, api)
     await nextTo(page, "Star note").click()
     await expect(nextTo(page, "Unstar note")).toBeVisible()
     api.release()
     await page.waitForTimeout(300)
-    expect(await titles(page)).toEqual(["Alpha", "Beta"])
+    await expect(item(page, /Alpha/).getByRole("img")).toBeVisible()
 
-    api.holdNext({ method: "GET", list: "pinned=true" })
+    api.holdNext({ method: "GET", list: "page=0" })
     await refresh(page, api)
     await nextTo(page, "Delete note").click()
     await confirmDelete(page).click()
@@ -205,7 +210,7 @@ test("a note created before the list has loaded is in it", async ({
   ada,
 }) => {
   api.addNote(ada.id, { title: "Alpha" })
-  api.holdNext({ method: "GET", list: "pinned=false" })
+  api.holdNext({ method: "GET", list: "page=0" })
   await signIn(page, ada.email)
   await expect.poll(api.held).toBe(1)
   await page.keyboard.press("ControlOrMeta+Alt+KeyN")
@@ -223,7 +228,7 @@ test.describe("creating a note", () => {
   }) => {
     api.addNote(ada.id, { title: "Alpha", pinned: true })
     await signIn(page, ada.email)
-    await page.getByRole("button", { name: "Starred" }).click()
+    await page.getByRole("button", { name: "Starred", exact: true }).click()
     await page.getByRole("button", { name: "New Note" }).click()
     await expect(title(page)).toBeFocused()
     await page.keyboard.type("Shopping")
@@ -277,7 +282,7 @@ test.describe("creating a note", () => {
 })
 
 test.describe("starring", () => {
-  test("moves a note up and back, without changing its date", async ({
+  test("marks a note where it is, and puts it into the starred list", async ({
     page,
     api,
     ada,
@@ -288,11 +293,40 @@ test.describe("starring", () => {
     await signIn(page, ada.email)
     await item(page, /Alpha/).click({ button: "right" })
     await page.getByRole("menuitem", { name: "Star" }).click()
-    await expect.poll(() => titles(page)).toEqual(["Alpha", "Beta"])
+    const star = item(page, /Alpha/).getByRole("img", { name: "Starred" })
+    await expect(star).toBeVisible()
+    expect(await titles(page)).toEqual(["Beta", "Alpha"])
     expect(api.note(id)).toMatchObject({ pinned: true, updatedAt: old })
+    const starred = page.getByRole("button", { name: "Starred", exact: true })
+    await starred.click()
+    await expect.poll(() => titles(page)).toEqual(["Alpha"])
     await item(page, /Alpha/).click({ button: "right" })
+    // Without waiting for the new list, which would hide a mistake.
+    api.holdNext({ method: "GET", list: "pinned=true" })
     await page.getByRole("menuitem", { name: "Unstar" }).click()
+    await expect(list(page)).toContainText("No starred notes yet")
+    api.release()
+    await page.getByRole("button", { name: "All Notes" }).click()
     await expect.poll(() => titles(page)).toEqual(["Beta", "Alpha"])
+    await expect(star).toHaveCount(0)
+  })
+
+  test("many notes shows all of them", async ({ page, api, ada }) => {
+    const names = Array.from({ length: 130 }, (_, i) => `Note ${i} end`)
+    for (const title of names) {
+      api.addNote(ada.id, { title, pinned: true })
+      api.addNote(ada.id, { title: "Other" })
+    }
+    await signIn(page, ada.email)
+    await page.getByRole("button", { name: "Starred", exact: true }).click()
+    await expect(async () => {
+      await list(page).evaluate((element) => {
+        const scroller = element.querySelector(".overflow-y-auto")!
+        scroller.scrollTop = scroller.scrollHeight
+      })
+      await expect(list(page)).toContainText("130 notes", { timeout: 100 })
+    }).toPass()
+    expect(await titles(page)).toEqual(names.reverse())
   })
 
   test("that fails changes nothing and says so", async ({ page, api, ada }) => {

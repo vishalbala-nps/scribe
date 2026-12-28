@@ -54,24 +54,24 @@ test("has the notes in no folder, and stays open after a reload", async ({
   await expect(mine(page)).toHaveText("My Notes2")
   await mine(page).click()
   await expect(heading(page, "My Notes")).toBeVisible()
-  await expect.poll(() => titles(page)).toEqual(["Star", "Loose"])
+  await expect.poll(() => titles(page)).toEqual(["Loose", "Star"])
   await expect(mine(page)).toHaveAttribute("aria-current", "true")
   await expect(row(page, "All Notes")).not.toHaveAttribute("aria-current")
   // Next to the list, its first note is opened.
-  await expect(title(page)).toHaveValue("Star")
+  await expect(title(page)).toHaveValue("Loose")
   await expect(above(page, "My Notes")).toBeVisible()
 
   await expect(page).toHaveURL(/\?folder=root&note=/)
   await page.reload()
   await expect(heading(page, "My Notes")).toBeVisible()
-  await expect.poll(() => titles(page)).toEqual(["Star", "Loose"])
+  await expect.poll(() => titles(page)).toEqual(["Loose", "Star"])
   await row(page, "Work").click()
   await expect(heading(page, "Work")).toBeVisible()
   await expect(mine(page)).not.toHaveAttribute("aria-current")
   await expect.poll(() => titles(page)).toEqual(["Goal", "Plan"])
   await page.goBack()
   await expect(heading(page, "My Notes")).toBeVisible()
-  await expect.poll(() => titles(page)).toEqual(["Star", "Loose"])
+  await expect.poll(() => titles(page)).toEqual(["Loose", "Star"])
 })
 
 test("is there without folders and notes, and while folders fail", async ({

@@ -85,9 +85,8 @@ test("a late answer to an old search is never shown", async ({
   await signIn(page, ada.email)
   await expect(item(page, /January/)).toBeVisible()
   api.holdNext({ method: "GET", list: "q=jan" })
-  api.holdNext({ method: "GET", list: "q=jan" })
   await field(page).fill("jan")
-  await expect.poll(api.held).toBe(2)
+  await expect.poll(api.held).toBe(1)
   // Meanwhile, nothing says that there are no results.
   await expect(page.getByText(NOTHING)).toHaveCount(0)
   await field(page).fill("java")
@@ -107,9 +106,8 @@ test('"nothing found" is never said before the answer is there', async ({
   await field(page).fill("nothing like this")
   await expect(page.getByText(NOTHING)).toBeVisible()
   api.holdNext({ method: "GET", list: "q=java" })
-  api.holdNext({ method: "GET", list: "q=java" })
   await field(page).fill("java")
-  await expect.poll(api.held).toBe(2)
+  await expect.poll(api.held).toBe(1)
   await expect(page.getByText(NOTHING)).toHaveCount(0)
   api.release()
   await expect.poll(() => titles(page)).toEqual(["Java"])
@@ -218,9 +216,8 @@ test("starring, moving and deleting works in the results", async ({
     await page.getByRole("menuitem", { name: action }).click()
   }
   await choose("Alpha 1", "Star")
-  await expect
-    .poll(() => titles(page))
-    .toEqual(["Alpha 1", "Alpha 3", "Alpha 2"])
+  await expect(item(page, /Alpha 1/).getByRole("img")).toBeVisible()
+  expect(await titles(page)).toEqual(["Alpha 3", "Alpha 2", "Alpha 1"])
   await choose("Alpha 3", "Move to")
   const question = page.getByRole("dialog")
   await question.getByRole("button", { name: "Work" }).click()
@@ -233,7 +230,7 @@ test("starring, moving and deleting works in the results", async ({
     .getByRole("alertdialog")
     .getByRole("button", { name: "Delete" })
     .click()
-  await expect.poll(() => titles(page)).toEqual(["Alpha 1", "Alpha 2"])
+  await expect.poll(() => titles(page)).toEqual(["Alpha 2", "Alpha 1"])
   // The next result is opened, not a note from elsewhere.
   await expect(title(page)).toHaveValue("Alpha 2")
 })

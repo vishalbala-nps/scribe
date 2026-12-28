@@ -102,7 +102,7 @@ function Panels({ person, onAutosave }: Props) {
   const { view, folderId, noteId, goToPlace, backToList } = useAddress()
   const search = useSearch({ view, folderId })
   const searchField = useRef<HTMLInputElement>(null)
-  const notes = useNotes(autosave, folderId, search.term)
+  const notes = useNotes(autosave, { view, folderId }, search.term)
   const folders = useFolders(folderId)
   const move = useMove(notes, folders, autosave)
   const [panelOpen, setPanelOpen] = useState(isWide)
@@ -254,10 +254,7 @@ function Panels({ person, onAutosave }: Props) {
   async function remove(id: string) {
     setAsking(null)
     setBusyId(id)
-    const items =
-      view === "all" || search.term
-        ? [...notes.starred, ...notes.others]
-        : notes.starred
+    const { items } = notes
     const index = items.findIndex((note) => note.id === id)
     const next = items[index + 1] ?? items[index - 1]
     try {

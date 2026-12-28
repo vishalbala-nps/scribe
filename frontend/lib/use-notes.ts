@@ -42,8 +42,7 @@ const time = (note: { updatedAt: string }) => Date.parse(note.updatedAt)
 let loads = 0
 
 /**
- * Starred notes and all others are two lists, so both can be loaded in pages. Each
- * folder and each search has two lists of its own. So a late answer to an old search
+ * Each folder and each search has a list of its own. So a late answer to an old search
  * can never be shown as the result of a new one.
  */
 const listOptions = (filter: NoteFilter) =>
@@ -62,7 +61,7 @@ const listOptions = (filter: NoteFilter) =>
   })
 
 function belongsTo(note: NoteSummary, filter: NoteFilter, list: List): boolean {
-  if (note.pinned !== filter.pinned) return false
+  if (filter.starred && !note.pinned) return false
   // Only the API knows what a search finds. What it has found stays, also while
   // somebody changes the text.
   if (filter.search) return has(list, note.id)
@@ -111,40 +110,29 @@ function withNote(list: List, note: NoteSummary): List {
 }
 
 /**
- * The notes of a folder, of My Notes or of all folders, and everything that changes
- * them. With a search, what it finds in all folders.
+ * The notes of the open list, and everything that changes them. With a search, what it
+ * finds in all folders.
  */
 export function useNotes(
   autosave: Autosave,
-  openFolderId: string | null,
+  { view, folderId }: ListPlace,
   search: string
 ) {
-  const folderId = search ? null : openFolderId
   useAutosaveStatus(autosave)
   const client = useQueryClient()
-  const starred = useInfiniteQuery(
-    listOptions({ pinned: true, folderId, search })
+  const list = useInfiniteQuery(
+    listOptions(
+      search
+        ? { starred: false, folderId: null, search }
+        : { starred: view === "starred", folderId, search }
+    )
   )
-  const others = useInfiniteQuery(
-    listOptions({ pinned: false, folderId, search })
-  )
-
-  // People star few notes, and all of them are shown at the top.
-  const { hasNextPage, isFetching, isError, fetchNextPage } = starred
-  useEffect(() => {
-    if (hasNextPage && !isFetching && !isError) void fetchNextPage()
-  }, [hasNextPage, isFetching, isError, fetchNextPage])
 
   const version = autosave.getVersion()
-  const starredItems = useMemo(
-    () => itemsOf(starred.data, autosave),
+  const items = useMemo(
+    () => itemsOf(list.data, autosave),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- "version" stands for what is in autosave
-    [starred.data, autosave, version]
-  )
-  const otherItems = useMemo(
-    () => itemsOf(others.data, autosave),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- "version" stands for what is in autosave
-    [others.data, autosave, version]
+    [list.data, autosave, version]
   )
 
   /**
@@ -366,13 +354,11 @@ export function useNotes(
   /** The first note of a list, or null if it has none. Loads the list if needed. */
   const firstOf = useCallback(
     async ({ view, folderId }: ListPlace) => {
-      for (const pinned of view === "starred" ? [true] : [true, false]) {
-        const options = listOptions({ pinned, folderId, search: "" })
-        await client.infiniteQuery({ ...options, staleTime: "static" })
-        const [first] = itemsOf(client.getQueryData(options.queryKey), autosave)
-        if (first) return first.id
-      }
-      return null
+      const starred = view === "starred"
+      const options = listOptions({ starred, folderId, search: "" })
+      await client.infiniteQuery({ ...options, staleTime: "static" })
+      const list = client.getQueryData(options.queryKey)
+      return itemsOf(list, autosave)[0]?.id ?? null
     },
     [autosave, client]
   )
@@ -391,27 +377,22 @@ export function useNotes(
     void reloadFolders(client)
   }, [client])
 
-  const lists = [starred, others]
   return {
-    starred: starredItems,
-    others: otherItems,
+    items,
     /** Nothing is known yet, so this is not an empty list. */
-    isLoading: lists.some((list) => list.isPending),
+    isLoading: list.isPending,
     /** Nothing could be loaded. */
-    hasFailed: lists.some((list) => list.isError && !list.data),
+    hasFailed: list.isError && !list.data,
     /** These are still the results of the search before. */
-    isOld: lists.some((list) => list.isPlaceholderData),
+    isOld: list.isPlaceholderData,
     /** The notes on screen are right, but some can be missing. */
-    isIncomplete: lists.some((list) => list.isError && list.data),
-    isFetching: lists.some((list) => list.isFetching),
-    hasMore: others.hasNextPage,
-    loadMore: () => void others.fetchNextPage(),
+    isIncomplete: list.isError && !!list.data,
+    isFetching: list.isFetching,
+    hasMore: list.hasNextPage,
+    loadMore: () => void list.fetchNextPage(),
     tryAgain: () => {
-      for (const list of lists) {
-        if (!list.isError) continue
-        if (list.isFetchNextPageError) void list.fetchNextPage()
-        else void list.refetch()
-      }
+      if (list.isFetchNextPageError) void list.fetchNextPage()
+      else void list.refetch()
     },
     noteOptions,
     load,
@@ -445,7 +426,7 @@ export function useOpenNote(
   const { data, refetch } = query
 
   // The list can show that the note was changed on another device.
-  const inList = [...notes.starred, ...notes.others].find((n) => n.id === id)
+  const inList = notes.items.find((n) => n.id === id)
   const isOld = !!data && !!inList && time(inList) > time(data)
   useEffect(() => {
     if (isOld && id && !autosave.textOf(id)) void refetch()

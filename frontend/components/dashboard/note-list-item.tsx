@@ -73,7 +73,14 @@ export const NoteListItem = memo(function NoteListItem({
             {busy ? (
               <Loader2 className="size-3 shrink-0 animate-spin self-center" />
             ) : (
-              <p className="shrink-0 text-[11px] text-muted-foreground">
+              <p className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                {note.pinned && (
+                  <Star
+                    role="img"
+                    aria-label="Starred"
+                    className="size-3 fill-yellow-500 text-yellow-500"
+                  />
+                )}
                 {shortTime(note.updatedAt)}
               </p>
             )}

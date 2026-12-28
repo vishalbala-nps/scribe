@@ -93,17 +93,21 @@ it("a note that does not exist is null, and a problem is an error", async () => 
   await expect(openNote(ID)).rejects.toMatchObject({ problem: "unknown" })
   await expect(deleteNote(ID)).rejects.toMatchObject({ problem: "unknown" })
   await expect(
-    listNotes({ pinned: false, folderId: null, search: "", page: 0 })
+    listNotes({ starred: false, folderId: null, search: "", page: 0 })
   ).rejects.toThrow()
 })
 
 it("a list says whether it is about all notes or those in no folder", async () => {
   answer = () => Response.json({ items: [], hasMore: false })
   for (const folderId of [null, "root", ID])
-    await listNotes({ pinned: false, folderId, search: "", page: 0 })
+    await listNotes({ starred: false, folderId, search: "", page: 0 })
   expect(
     requests.map(({ url }) => new URL(url).searchParams.get("folderId"))
   ).toEqual([null, "root", ID])
+  await listNotes({ starred: true, folderId: null, search: "", page: 0 })
+  expect(
+    requests.map(({ url }) => new URL(url).searchParams.get("pinned"))
+  ).toEqual([null, null, null, "true"])
 })
 
 it("a request without an answer fails after 30 seconds", async () => {

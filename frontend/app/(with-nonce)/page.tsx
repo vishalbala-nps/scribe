@@ -27,9 +27,8 @@ const features = [
   },
   {
     icon: Star,
-    title: "Pin what matters",
-    description:
-      "Star important notes to keep them pinned at the top of your list.",
+    title: "Star what matters",
+    description: "Star important notes to find them again quickly.",
   },
   {
     icon: Folder,
