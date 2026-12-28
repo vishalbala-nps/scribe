@@ -154,8 +154,19 @@ class FoldersTest extends ApiTest {
 		list().andExpect(jsonPath("$.folders.length()").value(2));
 	}
 
+	/** The character with the number 0 is invisible, and PostgreSQL cannot store it. */
+	@Test
+	void theCharacterZeroIsLeftOutOfAName() throws Exception {
+		Folder work = newFolder(anna, "Work");
+
+		create("Tr\\u0000ips", null).andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("Trips"));
+		rename(work, "\\u0000 Jobs\\ud83c").andExpect(status().isOk());
+
+		assertThat(storedFolder(work.getId()).getName()).startsWith("Jobs");
+	}
+
 	@ParameterizedTest
-	@ValueSource(strings = {"{}", "{\"name\":null}", "{\"name\":\"\"}", "{\"name\":\" \\n\\t \"}"})
+	@ValueSource(strings = {"{}", "{\"name\":null}", "{\"name\":\"\"}", "{\"name\":\" \\n\\t \"}", "{\"name\":\" \\u0000 \"}"})
 	void aNameIsRequired(String body) throws Exception {
 		Folder work = newFolder(anna, "Work");
 

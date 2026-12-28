@@ -29,7 +29,7 @@ class HealthTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("UP"))
 				.andExpect(content().string(not(containsString("components"))))
-				.andExpect(content().string(not(containsString("H2"))));
+				.andExpect(content().string(not(containsString("PostgreSQL"))));
 	}
 
 	@ParameterizedTest

@@ -16,7 +16,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Hibernate writes the commands that create the tables, without a database. This
- * shows that the classes fit each database. It does not run the commands.
+ * shows that the classes would also fit other databases. It does not run the commands.
+ * The real tables come from Flyway.
  */
 class PortableTablesTest {
 
@@ -24,7 +25,7 @@ class PortableTablesTest {
 	private Path folder;
 
 	@ParameterizedTest
-	@ValueSource(strings = {"H2", "PostgreSQL", "MySQL", "Oracle"})
+	@ValueSource(strings = {"PostgreSQL", "MySQL", "Oracle"})
 	void theTablesAndTheirLinksCanBeCreatedOn(String database) throws IOException {
 		Path script = folder.resolve("create.sql");
 		var settings = new StandardServiceRegistryBuilder()

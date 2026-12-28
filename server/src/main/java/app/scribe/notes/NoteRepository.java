@@ -25,8 +25,9 @@ public interface NoteRepository extends Repository<Note, UUID> {
 	 * "inRoot" gives only the notes in no folder.
 	 * "pattern" is a search text between two "%", which stand for any text. A "!" in it
 	 * means that the next character is meant literally.
-	 * The "cast" is needed because some databases, like H2, keep long texts in a type of
-	 * their own, and Hibernate only cuts normal text.
+	 * Each "cast" tells the database that something is normal text. Some databases keep
+	 * long texts in a type of their own. And PostgreSQL cannot see the type of a "pattern"
+	 * that is null, so it would refuse the whole query.
 	 */
 	@Query("""
 			select new app.scribe.notes.NoteSummary(n.id, n.title,
@@ -37,8 +38,8 @@ public interface NoteRepository extends Repository<Note, UUID> {
 				and (:inRoot = false or n.folderId is null)
 				and (:pinned is null or n.pinned = :pinned)
 				and (:pattern is null
-					or lower(n.title) like lower(:pattern) escape '!'
-					or lower(cast(n.content as String)) like lower(:pattern) escape '!')
+					or lower(n.title) like lower(cast(:pattern as String)) escape '!'
+					or lower(cast(n.content as String)) like lower(cast(:pattern as String)) escape '!')
 			order by n.updatedAt desc, n.id desc
 			""")
 	Slice<NoteSummary> page(String userId, UUID folderId, boolean inRoot, Boolean pinned, String pattern,

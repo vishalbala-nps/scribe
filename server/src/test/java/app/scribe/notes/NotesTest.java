@@ -390,6 +390,34 @@ class NotesTest extends ApiTest {
 		assertThat(search(text)).containsExactlyInAnyOrder("In the title: " + text, "In the text");
 	}
 
+	/** The character with the number 0 is invisible, and PostgreSQL cannot store it. */
+	@Test
+	void theCharacterZeroIsLeftOut() throws Exception {
+		String created = ask(anna, POST, NOTES, "{\"title\":\"Mi\\u0000lk\",\"content\":\"\\u0000Buy\\u0000 it\"}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.title").value("Milk"))
+				.andExpect(jsonPath("$.content").value("Buy it"))
+				.andReturn().getResponse().getContentAsString();
+		UUID id = UUID.fromString(JsonPath.read(created, "$.id"));
+
+		ask(anna, PATCH, NOTES + "/" + id, "{\"title\":\"Te\\u0000a\",\"content\":\"Drink\\u0000 it\"}")
+				.andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Tea"));
+
+		assertThat(stored(id).getTitle()).isEqualTo("Tea");
+		assertThat(stored(id).getContent()).isEqualTo("Drink it");
+		assertThat(search("t\u0000ea")).containsExactly("Tea");
+		assertThat(search("\u0000")).containsExactly("Tea");
+	}
+
+	/** Half an emoji is no valid text. A program can send it, but no keyboard can. */
+	@Test
+	void halfAnEmojiIsNoError() throws Exception {
+		ask(anna, POST, NOTES, "{\"title\":\"a\\ud83c\",\"content\":\"\\udfd5b\"}").andExpect(status().isCreated());
+
+		assertThat(search("a")).hasSize(1);
+		assertThat(search("\ud83c")).isNotNull();
+	}
+
 	@Test
 	void aSearchFindsWordsAtTheEndOfTheLongestText() throws Exception {
 		newNote("Long", "x".repeat(999_990) + " needle");

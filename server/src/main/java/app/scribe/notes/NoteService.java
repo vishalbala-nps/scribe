@@ -2,6 +2,7 @@ package app.scribe.notes;
 
 import app.scribe.account.UserRepository;
 import app.scribe.common.ApiException;
+import app.scribe.common.Texts;
 import app.scribe.folders.FolderRepository;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -51,7 +52,7 @@ class NoteService {
 	 * "folder" is an ID or "root".
 	 */
 	NotePage list(String userId, String folder, Boolean pinned, String search, int page, int limit) {
-		String text = search == null ? "" : search.strip();
+		String text = search == null ? "" : Texts.storable(search).strip();
 		if (page < 0 || page > MAX_PAGE || limit < 1 || limit > MAX_LIMIT || text.length() > MAX_SEARCH_LENGTH) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "bad_request");
 		}
@@ -83,7 +84,9 @@ class NoteService {
 		return notes.findByIdAndOwnerId(id, userId).map(FullNote::of).orElseThrow(NoteService::notFound);
 	}
 
-	FullNote create(String userId, String title, String content, UUID folderId) {
+	FullNote create(String userId, String newTitle, String newContent, UUID folderId) {
+		String title = Texts.storable(newTitle);
+		String content = Texts.storable(newContent);
 		checkLimits(title, content);
 		return transaction.execute(status -> {
 			lockAndCheckFolder(userId, folderId);
@@ -92,7 +95,9 @@ class NoteService {
 	}
 
 	/** Leaves everything as it is that is null. */
-	NoteSummary change(String userId, UUID id, String title, String content, Boolean pinned) {
+	NoteSummary change(String userId, UUID id, String newTitle, String newContent, Boolean pinned) {
+		String title = Texts.storable(newTitle);
+		String content = Texts.storable(newContent);
 		checkLimits(title, content);
 		return change(userId, id, note -> {
 			note.changeText(title == null ? note.getTitle() : title,

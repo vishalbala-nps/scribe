@@ -91,14 +91,16 @@ class DatabaseTest {
 	@Test
 	void notesAndFoldersAlwaysHaveAnOwner() {
 		User anna = newUser();
-		save(new Folder(anna.getId(), null, "Work", NOW));
-		save(new Note(anna.getId(), null, "Mine", "", NOW));
+		save(new Folder(anna.getId(), null, "secret", NOW));
+		save(new Note(anna.getId(), null, "secret", "", NOW));
 
 		for (String entity : List.of("Folder", "Note")) {
 			assertThatThrownBy(() -> transaction.executeWithoutResult(status -> entities
 					.createQuery("update " + entity + " e set e.ownerId = null where e.ownerId = :anna")
 					.setParameter("anna", anna.getId())
-					.executeUpdate())).as(entity).isInstanceOf(ConstraintViolationException.class);
+					.executeUpdate())).as(entity).isInstanceOf(ConstraintViolationException.class)
+					// PostgreSQL would add the whole row to the message.
+					.hasMessageNotContaining("secret");
 		}
 	}
 

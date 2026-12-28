@@ -39,7 +39,8 @@ A simple, fast notes app to capture ideas and stay organized — from any device
   `GET /api/v1/export` gives all notes as a zip of `.md` files.
   `./start.sh` also starts Swagger UI at `http://localhost:8080/swagger-ui.html`, a page to try all addresses. It is off unless `SCRIBE_SWAGGER_UI` is `true`.
   `openapi.json` describes all addresses. The tests write it, so commit it when it changes.
-  Its data is in an H2 file in `server/data/`. To use another database, set `SCRIBE_DB_URL`, `SCRIBE_DB_USER` and `SCRIBE_DB_PASSWORD`, and add its driver to `pom.xml`.
+  Its data is in PostgreSQL 17, which also has to run for the tests. Start one in Docker as a container called `postgres`, for example with `docker run -d --name postgres -e POSTGRES_PASSWORD=<your password> -v scribe-data:/var/lib/postgresql/data -p 127.0.0.1:5432:5432 postgres:17`. Then run `db/setup.sh` once. It creates the databases `scribe` and `scribe_test` (for the tests, which empty it), and the account `scribe_api`, which can only read and write rows. It saves the address and the passwords in `server/keys/db.properties`, which Git ignores. Environment variables with the same names win over this file.
+  Flyway creates the tables when the API starts, from the files in `src/main/resources/db/migration`. To change a table, add a new file there, like `V2__what_it_does.sql`. Never change a file that has already run.
   Its key is `server/keys/firebase.json`, which Git ignores: the key file of a Firebase project, from Project settings → Service accounts → Generate new private key. `./start.sh` passes its place on as `GOOGLE_APPLICATION_CREDENTIALS`. The tests do not need it.
   `SCRIBE_ALLOWED_ORIGINS` lists the websites that may call the API from a browser.
   Run `./start.sh` here to start it on `http://localhost:8080`, and `./mvnw verify` to test it.

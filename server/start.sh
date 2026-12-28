@@ -11,6 +11,17 @@ if [ ! -f keys/firebase.json ]; then
 	exit 1
 fi
 
+if [ -z "${SCRIBE_DB_URL:-}" ]; then
+	if [ ! -f keys/db.properties ]; then
+		echo "The database is not prepared yet. Run server/db/setup.sh once, then this again."
+		exit 1
+	fi
+	if grep -q "^SCRIBE_DB_URL=.*//localhost:5432/" keys/db.properties && ! nc -z localhost 5432 2> /dev/null; then
+		echo "PostgreSQL is not running. Start it, then run this again."
+		exit 1
+	fi
+fi
+
 export GOOGLE_APPLICATION_CREDENTIALS="$PWD/keys/firebase.json"
 # The website and the page in auth-test.
 export SCRIBE_ALLOWED_ORIGINS="http://localhost:3000,http://localhost:5500"

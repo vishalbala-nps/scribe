@@ -2,6 +2,7 @@ package app.scribe.folders;
 
 import app.scribe.account.UserRepository;
 import app.scribe.common.ApiException;
+import app.scribe.common.Texts;
 import app.scribe.notes.FolderCount;
 import app.scribe.notes.NoteRepository;
 import java.time.Instant;
@@ -145,10 +146,10 @@ class FolderService {
 
 	/** Gives the name without spaces around it. */
 	private static String checkName(String name) {
-		if (name == null || name.isBlank()) {
+		String checked = name == null ? "" : Texts.storable(name).strip();
+		if (checked.isEmpty()) {
 			throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "name_required");
 		}
-		String checked = name.strip();
 		if (checked.length() > MAX_NAME_LENGTH) {
 			throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "name_too_long");
 		}

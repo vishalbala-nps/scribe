@@ -7,29 +7,33 @@ import app.scribe.account.User;
 import app.scribe.folders.Folder;
 import app.scribe.notes.Note;
 import jakarta.persistence.EntityManager;
-import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** Starts the whole program, more than once on the same database. */
 @ExtendWith(OutputCaptureExtension.class)
 class RestartTest {
 
-	@TempDir
-	private Path folder;
+	private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
 	private ConfigurableApplicationContext start() {
 		return new SpringApplicationBuilder(ScribeApplication.class)
-				.run("--spring.datasource.url=jdbc:h2:file:" + folder.resolve("scribe"),
-						"--server.port=0",
-						"--logging.level.org.hibernate.SQL=debug");
+				.run("--server.port=0", "--logging.level.org.hibernate.SQL=debug");
+	}
+
+	private User newUser() {
+		return new User(UUID.randomUUID().toString(), NOW);
 	}
 
 	private void save(ConfigurableApplicationContext app, Object... entities) {
@@ -38,6 +42,17 @@ class RestartTest {
 				app.getBean(EntityManager.class).persist(entity);
 			}
 		});
+	}
+
+	/** Changes a table by hand, which the account of the API may not do. */
+	private void changeTable(Environment settings, String command) throws SQLException {
+		try (var connection = DriverManager.getConnection(
+				settings.getRequiredProperty("spring.datasource.url"),
+				settings.getRequiredProperty("spring.flyway.user"),
+				settings.getRequiredProperty("spring.flyway.password"));
+				var statement = connection.createStatement()) {
+			statement.execute(command);
+		}
 	}
 
 	/** Spring creates a user with a password, and logs it, unless it is told not to. */
@@ -50,7 +65,7 @@ class RestartTest {
 
 	@Test
 	void savedDataIsStillThereAfterARestart() {
-		User anna = new User("anna", Instant.parse("2026-01-01T00:00:00Z"));
+		User anna = newUser();
 		try (var app = start()) {
 			save(app, anna);
 		}
@@ -63,22 +78,39 @@ class RestartTest {
 	@Test
 	void theRulesOfTheDatabaseStayInPlaceAfterARestart(CapturedOutput output) {
 		start().close();
-		assertThat(output).contains("create table notes");
 		int firstStart = output.length();
 
 		try (var app = start()) {
-			assertThat(output.toString().substring(firstStart)).doesNotContain(" drop ", "create table");
-			Instant now = Instant.parse("2026-01-01T00:00:00Z");
-			User anna = new User("anna", now);
-			User ben = new User("ben", now);
-			Folder bensFolder = new Folder(ben.getId(), null, "Private", now);
+			assertThat(output.toString().substring(firstStart))
+					.contains("No migration necessary")
+					.doesNotContain("Migrating schema", " drop ", "create table", "alter table");
+			User anna = newUser();
+			User ben = newUser();
+			Folder bensFolder = new Folder(ben.getId(), null, "Private", NOW);
 			save(app, anna, ben);
 			save(app, bensFolder);
 
-			assertThatThrownBy(() -> save(app, new Note(anna.getId(), bensFolder.getId(), "Mine", "", now)))
+			assertThatThrownBy(() -> save(app, new Note(anna.getId(), bensFolder.getId(), "Mine", "", NOW)))
 					.isInstanceOf(DataIntegrityViolationException.class);
-			assertThatThrownBy(() -> save(app, new User("anna", now)))
+			assertThatThrownBy(() -> save(app, new User(anna.getId(), NOW)))
 					.isInstanceOf(DataIntegrityViolationException.class);
+		}
+	}
+
+	/** Otherwise the first request that needs the column would fail. */
+	@Test
+	void theProgramDoesNotStartIfATableDoesNotFit() throws SQLException {
+		Environment settings;
+		try (var app = start()) {
+			settings = app.getEnvironment();
+		}
+
+		changeTable(settings, "alter table scribe.notes rename column pinned to starred");
+		try {
+			assertThatThrownBy(() -> start().close()).rootCause().hasMessageContaining("missing column [pinned]");
+		}
+		finally {
+			changeTable(settings, "alter table scribe.notes rename column starred to pinned");
 		}
 	}
 }

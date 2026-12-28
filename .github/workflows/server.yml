@@ -21,6 +21,24 @@ jobs:
     defaults:
       run:
         working-directory: server
+    # This database only exists while the job runs, so its passwords are no secret.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: only-for-this-job
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      SCRIBE_DB_USER: scribe_api
+      SCRIBE_DB_PASSWORD: only-for-this-job-too
+      SCRIBE_DB_ADMIN_USER: postgres
+      SCRIBE_DB_ADMIN_PASSWORD: only-for-this-job
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -29,4 +47,8 @@ jobs:
           java-version: 17
           cache: maven
           cache-dependency-path: server/pom.xml
+      - name: Prepare the database
+        run: psql -q -h localhost -U postgres -f db/setup.sql
+        env:
+          PGPASSWORD: only-for-this-job
       - run: ./mvnw --batch-mode --no-transfer-progress verify
