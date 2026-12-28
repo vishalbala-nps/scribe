@@ -1,4 +1,4 @@
-import { Folder, StickyNote } from "lucide-react"
+import { Folder } from "lucide-react"
 import type { Folder as FolderData } from "@/lib/data/folders"
 import { pathTo } from "@/lib/folder-tree"
 import { MY_NOTES } from "@/lib/my-notes"
@@ -17,7 +17,6 @@ export function NoteLocation({ folders, folderId, onOpen }: Props) {
   // The note's folder is not in the tree, so there is nothing right to say.
   if (folderId !== null && names.length === 0) return null
 
-  const Icon = folderId === null ? StickyNote : Folder
   const outer = names.slice(0, -1).join(" › ")
   return (
     <button
@@ -25,7 +24,7 @@ export function NoteLocation({ folders, folderId, onOpen }: Props) {
       title={names.join(" › ") || MY_NOTES}
       onClick={onOpen}
     >
-      <Icon className="mr-1.5 size-3.5 shrink-0" />
+      <Folder className="mr-1.5 size-3.5 shrink-0" />
       {outer && (
         <>
           {/* Without enough room, this gets shorter before the folder's own name does. */}

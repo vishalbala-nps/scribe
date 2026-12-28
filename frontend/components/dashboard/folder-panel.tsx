@@ -1,10 +1,4 @@
-import {
-  FolderPlus,
-  Loader2,
-  NotebookText,
-  Star,
-  StickyNote,
-} from "lucide-react"
+import { Folder, FolderPlus, Loader2, NotebookText, Star } from "lucide-react"
 import { useEffect } from "react"
 import {
   type FolderAction,
@@ -174,13 +168,12 @@ export function FolderPanel({
                 aria-current={isMyNotes ? "true" : undefined}
                 className={cn(
                   viewClass(isMyNotes),
-                  // As far to the right as the folders below, which have an arrow.
-                  "gap-2 py-2 pr-2 pl-[30px] text-left md:py-1.5 md:pl-6",
+                  "gap-2 py-2 pr-2 pl-3 text-left md:py-1.5",
                   !isMyNotes && "font-normal"
                 )}
                 onClick={() => onSelect({ view: "all", folderId: ROOT })}
               >
-                <StickyNote className="size-4 shrink-0" />
+                <Folder className="size-4 shrink-0" />
                 <span className="flex-1 truncate">{MY_NOTES}</span>
                 <NoteCount count={folders.myNoteCount} />
               </button>
