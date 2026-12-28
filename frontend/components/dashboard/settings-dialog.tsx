@@ -13,6 +13,7 @@ import { type ReactNode, useState } from "react"
 import { toast } from "sonner"
 import { ChangePasswordDialog } from "@/components/dashboard/change-password-dialog"
 import { DeleteAccountDialog } from "@/components/dashboard/delete-account-dialog"
+import { ProfileForm } from "@/components/dashboard/profile-form"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -80,13 +81,25 @@ export function SettingsDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-sm">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-sm"
+        // Otherwise the name would be selected, and a stray key would replace it.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          if (event.currentTarget instanceof HTMLElement)
+            event.currentTarget.focus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription className="break-all">
-            {person.email}
+          <DialogDescription className="sr-only">
+            Your profile, the appearance, security and your notes
           </DialogDescription>
         </DialogHeader>
+
+        <Section title="Profile">
+          <ProfileForm person={person} />
+        </Section>
 
         <Section title="Appearance">
           <div className="grid grid-cols-3 gap-2">

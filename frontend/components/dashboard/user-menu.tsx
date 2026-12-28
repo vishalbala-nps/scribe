@@ -15,9 +15,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { PersonPicture } from "@/components/dashboard/person-picture"
 import { SettingsDialog } from "@/components/dashboard/settings-dialog"
 import { signOutEverywhere } from "@/lib/api"
 import { messageOf, type Person, signOut } from "@/lib/auth"
@@ -26,7 +28,7 @@ import { goTo } from "@/lib/go-to"
 
 type Where = "here" | "everywhere"
 
-/** The email at the top right, with the settings and "Log out". */
+/** Who is signed in, at the top right, with the settings and "Log out". */
 export function UserMenu({
   person,
   autosave,
@@ -34,7 +36,7 @@ export function UserMenu({
   person: Person
   autosave: Autosave
 }) {
-  const { email } = person
+  const { email, name } = person
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** Text is not saved, so this has to be confirmed first. */
   const [asking, setAsking] = useState<Where | null>(null)
@@ -61,15 +63,19 @@ export function UserMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">
-          <span
-            aria-hidden
-            className="flex size-7 items-center justify-center rounded-full bg-muted text-xs uppercase"
-          >
-            {email.slice(0, 1)}
-          </span>
-          <span className="max-w-35 truncate font-medium">{email}</span>
+          <PersonPicture person={person} />
+          <span className="max-w-35 truncate font-medium">{name || email}</span>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuLabel className="font-normal">
+            {name && (
+              <p className="truncate text-sm font-medium text-foreground">
+                {name}
+              </p>
+            )}
+            <p className="truncate text-xs text-muted-foreground">{email}</p>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
             <Settings />
             Settings

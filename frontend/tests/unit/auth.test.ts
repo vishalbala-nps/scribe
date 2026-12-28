@@ -1,27 +1,37 @@
 import { FirebaseError } from "firebase/app"
-import { beforeEach, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const sdk = vi.hoisted(() => ({
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
   sendPasswordResetEmail: vi.fn(),
+  onAuthStateChanged: vi.fn(),
+  updateProfile: vi.fn(),
   reauthenticateWithCredential: vi.fn(),
   reauthenticateWithPopup: vi.fn(),
   browserPopupRedirectResolver: {},
   EmailAuthProvider: { PROVIDER_ID: "password", credential: vi.fn() },
   GoogleAuthProvider: class {
+    static PROVIDER_ID = "google.com"
     setCustomParameters() {}
   },
 }))
+const firebase = vi.hoisted(() => ({
+  currentUser: {} as Record<string, unknown>,
+  authStateReady: async () => {},
+}))
 vi.mock("firebase/auth", () => sdk)
 vi.mock("@/lib/auth/firebase", () => ({
-  firebaseAuth: () => ({ currentUser: { email: "ada@example.test" } }),
+  firebaseAuth: () => firebase,
 }))
 vi.stubGlobal("window", { location: { origin: "http://localhost:3000" } })
 
 const {
+  changeName,
   confirmWithGoogle,
   confirmWithPassword,
+  currentPerson,
+  onPersonChange,
   signIn,
   signInWithGoogle,
   sendResetLink,
@@ -29,7 +39,23 @@ const {
 
 const fail = (code: string) => new FirebaseError(`auth/${code}`, "secret text")
 
-beforeEach(() => vi.resetAllMocks())
+const PASSWORD_ONLY = [{ providerId: "password", displayName: null }]
+const GOOGLE = {
+  providerId: "google.com",
+  displayName: "Ada Google",
+  photoURL: "https://pictures.example.test/ada",
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  firebase.currentUser = {
+    uid: "ada",
+    email: "ada@example.test",
+    displayName: null,
+    providerData: PASSWORD_ONLY,
+    reload: vi.fn(),
+  }
+})
 
 /** What the dialog shows after this error of Firebase. */
 async function message(code: string): Promise<string> {
@@ -96,4 +122,59 @@ it("confirms nothing if Google's window was closed or shows somebody else", asyn
   expect(await confirmWithGoogle()).toBe(false)
   sdk.reauthenticateWithPopup.mockRejectedValue(fail("user-mismatch"))
   await expect(confirmWithGoogle()).rejects.toThrow("another Google account")
+})
+
+describe("name and picture", () => {
+  it.each([
+    ["nothing", null, PASSWORD_ONLY, "", undefined],
+    ["a name of their own", "Ada", PASSWORD_ONLY, "Ada", undefined],
+    ["Google", "Ada Google", [GOOGLE], "Ada Google", GOOGLE.photoURL],
+    [
+      "Google and a name of their own",
+      "Ada",
+      [...PASSWORD_ONLY, GOOGLE],
+      "Ada",
+      GOOGLE.photoURL,
+    ],
+    ["only Google's name", "", [GOOGLE], "Ada Google", GOOGLE.photoURL],
+  ])("with %s", async (_, displayName, providerData, name, picture) => {
+    Object.assign(firebase.currentUser, { displayName, providerData })
+    expect(await currentPerson()).toMatchObject({ name, picture })
+  })
+
+  /** Firebase saves the name, and "after" is what it then has. */
+  const saves = (after = (name: string): string | null => name || null) =>
+    sdk.updateProfile.mockImplementation(async (user, { displayName }) => {
+      user.displayName = after(displayName)
+    })
+
+  it("tells everybody who listens about a new name, until they stop", async () => {
+    saves()
+    const first = vi.fn()
+    const second = vi.fn()
+    sdk.onAuthStateChanged.mockReturnValue(() => {})
+    const stop = onPersonChange(first)
+    onPersonChange(second)
+    await changeName("  Ada  ")
+    expect(first).toHaveBeenCalledWith(expect.objectContaining({ name: "Ada" }))
+    stop()
+    await changeName("")
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "" })
+    )
+  })
+
+  it("does not say that a name is removed if Firebase still has it", async () => {
+    saves(() => null)
+    firebase.currentUser.reload = async () => {
+      firebase.currentUser.displayName = "Ada"
+    }
+    await expect(changeName("")).rejects.toThrow("could not be removed")
+  })
+
+  it("explains why a name was not saved", async () => {
+    sdk.updateProfile.mockRejectedValue(fail("network-request-failed"))
+    await expect(changeName("Ada")).rejects.toThrow("No connection")
+  })
 })

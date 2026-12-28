@@ -24,11 +24,12 @@ export default function PrivacyPage() {
           <section className="space-y-3">
             <h2 className="text-base font-semibold">1. What we collect</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              When you sign in, we collect your name and email address from your
-              Google account or the email you register with. We store the notes
-              and folders you create. We do not collect analytics, tracking
-              data, or any information beyond what is necessary to provide the
-              service.
+              When you sign in with Google, we collect your name, email address
+              and the address of your profile picture from your Google account.
+              When you register with an email, we collect that email, and your
+              name if you add one. We store the notes and folders you create. We
+              do not collect analytics, tracking data, or any information beyond
+              what is necessary to provide the service.
             </p>
           </section>
 
@@ -46,13 +47,14 @@ export default function PrivacyPage() {
             <h2 className="text-base font-semibold">3. Data storage</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
               Signing in is handled by Firebase Authentication, a service of
-              Google. It stores your email address and a protected form of your
-              password. Scribe itself never sees your password. Your notes are
-              stored in Scribe&apos;s own database. Data is encrypted in transit
-              (TLS) and at rest. Text that has not been saved yet is also kept
-              in your browser, on your device, until it is saved or you sign
-              out. A cookie remembers that somebody is signed in, so that Scribe
-              opens your notes right away. It does not say who you are.
+              Google. It stores your email address, your name and a protected
+              form of your password. Scribe itself never sees your password.
+              Your notes are stored in Scribe&apos;s own database. Data is
+              encrypted in transit (TLS) and at rest. Text that has not been
+              saved yet is also kept in your browser, on your device, until it
+              is saved or you sign out. A cookie remembers that somebody is
+              signed in, so that Scribe opens your notes right away. It does not
+              say who you are.
             </p>
           </section>
 
@@ -61,7 +63,8 @@ export default function PrivacyPage() {
             <p className="text-sm leading-relaxed text-muted-foreground">
               Scribe does not store images. A note can show an image from
               another website by its address. Your browser then loads it
-              directly from that website, which can see your IP address.
+              directly from that website, which can see your IP address. The
+              same is true for your profile picture, which comes from Google.
             </p>
           </section>
 

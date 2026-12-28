@@ -20,6 +20,7 @@ import {
   signInWithPopup,
   signOut as firebaseSignOut,
   updatePassword,
+  updateProfile,
   verifyPasswordResetCode,
   type User,
 } from "firebase/auth"
@@ -34,18 +35,27 @@ export type Person = {
   id: string
   email: string
   emailConfirmed: boolean
+  /** Their own, or else the one from Google. Can be empty. */
+  name: string
+  /** The address of the picture from Google. */
+  picture: string | undefined
   /** Without one, they can only sign in with Google. */
   hasPassword: boolean
 }
 
-const toPerson = (user: User): Person => ({
-  id: user.uid,
-  email: user.email ?? "",
-  emailConfirmed: user.emailVerified,
-  hasPassword: user.providerData.some(
-    ({ providerId }) => providerId === EmailAuthProvider.PROVIDER_ID
-  ),
-})
+function toPerson(user: User): Person {
+  const by = (id: string) =>
+    user.providerData.find(({ providerId }) => providerId === id)
+  const google = by(GoogleAuthProvider.PROVIDER_ID)
+  return {
+    id: user.uid,
+    email: user.email ?? "",
+    emailConfirmed: user.emailVerified,
+    name: user.displayName || google?.displayName || "",
+    picture: google?.photoURL ?? undefined,
+    hasPassword: by(EmailAuthProvider.PROVIDER_ID) !== undefined,
+  }
+}
 
 async function orAuthError<T>(action: () => Promise<T>): Promise<T> {
   try {
@@ -55,16 +65,41 @@ async function orAuthError<T>(action: () => Promise<T>): Promise<T> {
   }
 }
 
+type Listener = (person: Person | null) => void
+const listeners = new Set<Listener>()
+
 /**
- * Calls back once at the start, and whenever somebody signs in or out, also in
- * another tab. Gives a function that stops it.
+ * Calls back once at the start, whenever somebody signs in or out, also in another
+ * tab, and when they change their name here. Gives a function that stops it.
  */
-export function onPersonChange(
-  callback: (person: Person | null) => void
-): () => void {
-  return onAuthStateChanged(firebaseAuth(), (user) =>
+export function onPersonChange(callback: Listener): () => void {
+  const stop = onAuthStateChanged(firebaseAuth(), (user) =>
     callback(user && toPerson(user))
   )
+  listeners.add(callback)
+  return () => {
+    listeners.delete(callback)
+    stop()
+  }
+}
+
+/** Without a name, people see their email, or the name from Google. */
+export function changeName(name: string): Promise<void> {
+  return orAuthError(async () => {
+    const user = signedIn()
+    const displayName = name.trim()
+    await updateProfile(user, { displayName })
+    if (!displayName) {
+      // Firebase does not promise that an empty name removes the old one.
+      await user.reload()
+      if (user.displayName)
+        throw new AuthError(
+          "Your name could not be removed. Please enter another one."
+        )
+    }
+    // Firebase itself only tells about signing in and out.
+    listeners.forEach((callback) => callback(toPerson(user)))
+  })
 }
 
 /** Who is signed in now, or null. */
