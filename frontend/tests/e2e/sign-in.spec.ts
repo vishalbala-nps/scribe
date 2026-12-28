@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test"
 import { test } from "./fake-api"
 import { expect } from "./fixtures"
 import {
@@ -19,6 +20,15 @@ import {
 
 const WRONG = "The email or password is wrong."
 
+/** All cookies, as "name=value". */
+const cookies = async (page: Page) =>
+  (await page.context().cookies()).map(({ name, value }) => `${name}=${value}`)
+/** How the server answers "/" for this browser, before any script runs. */
+async function homepage(page: Page) {
+  const answer = await page.request.get("/", { maxRedirects: 0 })
+  return `${answer.status()} ${answer.headers().location ?? ""}`.trim()
+}
+
 test.describe("signing in", () => {
   test("leads to the dashboard, and lasts after a reload", async ({
     page,
@@ -32,15 +42,13 @@ test.describe("signing in", () => {
 
     await page.reload()
     await expect(page.getByText(email)).toBeVisible()
-    // Scribe itself keeps nothing. Only Firebase remembers the sign-in.
+    // Only Firebase keeps the sign-in. Scribe's cookie does not say who it is.
     const kept = await page.evaluate(() => [
       ...Object.keys(localStorage),
       ...Object.keys(sessionStorage),
-      document.cookie,
     ])
-    expect(kept.filter((key) => key && !key.startsWith("firebase:"))).toEqual(
-      []
-    )
+    expect(kept.filter((key) => !key.startsWith("firebase:"))).toEqual([])
+    expect(await cookies(page)).toEqual(["signed-in=1"])
   })
 
   test("whoever is signed in gets from the landing page to the dashboard", async ({
@@ -49,10 +57,48 @@ test.describe("signing in", () => {
     const { email } = await createPerson()
     await signIn(page, email)
     await expect(page.getByText(email)).toBeVisible()
+    // The server says so, so the landing page is never seen.
+    expect(await homepage(page)).toBe("307 /dashboard")
     await page.goto("/")
     await expect(page).toHaveURL("/dashboard")
     await page.getByRole("link", { name: "Scribe" }).click()
     await expect(page.getByText(email)).toBeVisible()
+  })
+
+  test("without the cookie, the landing page leads to the dashboard", async ({
+    page,
+    context,
+  }) => {
+    const { email } = await createPerson()
+    await signIn(page, email)
+    await expect(page.getByText(email)).toBeVisible()
+    await context.clearCookies()
+    await page.goto("/")
+    await expect(page).toHaveURL("/dashboard")
+    await expect(page.getByText(email)).toBeVisible()
+    expect(await cookies(page)).toEqual(["signed-in=1"])
+  })
+
+  test("a wrong cookie opens nothing, and does not go round in circles", async ({
+    page,
+    context,
+    baseURL,
+    api,
+  }) => {
+    await context.addCookies([{ name: "signed-in", value: "1", url: baseURL! }])
+    const opened: string[] = []
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+        opened.push(new URL(request.url()).pathname)
+    })
+    await page.goto("/").catch(() => null)
+    await expect(
+      page.getByRole("heading", { name: "Your thoughts, organized." })
+    ).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(opened).toEqual(["/", "/dashboard", "/"])
+    expect(await cookies(page)).toEqual([])
+    expect(api.requests).toEqual([])
   })
 
   test("whoever is not signed in gets from the dashboard to the landing page", async ({
@@ -480,6 +526,8 @@ test.describe("signing out", () => {
     await logOut(page, email)
     await expect(page).toHaveURL("/")
     await expect(other).toHaveURL("/")
+    expect(await cookies(page)).toEqual([])
+    expect(await homepage(page)).toBe("200")
 
     await page.goBack().catch(() => null)
     await expect(page.getByText(email)).toHaveCount(0)
@@ -503,6 +551,7 @@ test.describe("signing out", () => {
     // Really signed out, so it does not go round in circles.
     await page.waitForTimeout(500)
     await expect(page).toHaveURL("/")
+    expect(await cookies(page)).toEqual([])
   })
 
   test("a deleted account is signed out", async ({ page }) => {
@@ -512,5 +561,6 @@ test.describe("signing out", () => {
     await deletePerson(id)
     await page.reload()
     await expect(page).toHaveURL("/")
+    expect(await cookies(page)).toEqual([])
   })
 })

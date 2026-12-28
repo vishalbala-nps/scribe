@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { SIGNED_IN_COOKIE } from "@/lib/auth/signed-in-cookie"
 import { contentSecurityPolicy, type PageNeeds } from "@/lib/csp"
 
 /**
@@ -12,9 +13,17 @@ const WITH_NONCE = new Map<string, PageNeeds>([
   ["/auth/action", { firebase: true, api: true }],
 ])
 
-/** Adds the Content Security Policy to every page. */
+/**
+ * Adds the Content Security Policy to every page, and leads whoever is signed in from
+ * the landing page to the dashboard.
+ */
 export function proxy(request: NextRequest) {
-  const needs = WITH_NONCE.get(request.nextUrl.pathname)
+  const { pathname } = request.nextUrl
+  // Only a hint. If it is wrong, the dashboard removes the cookie and leads back.
+  if (pathname === "/" && request.cookies.has(SIGNED_IN_COOKIE))
+    return NextResponse.redirect(new URL("/dashboard", request.url))
+
+  const needs = WITH_NONCE.get(pathname)
   const nonce = needs && btoa(crypto.randomUUID())
   const policy = contentSecurityPolicy(nonce, needs)
 

@@ -17,7 +17,7 @@ export default function PrivacyPage() {
               Privacy Policy
             </h1>
             <p className="text-sm text-muted-foreground">
-              Last updated: December 27, 2026
+              Last updated: December 28, 2026
             </p>
           </div>
 
@@ -51,7 +51,8 @@ export default function PrivacyPage() {
               stored in Scribe&apos;s own database. Data is encrypted in transit
               (TLS) and at rest. Text that has not been saved yet is also kept
               in your browser, on your device, until it is saved or you sign
-              out.
+              out. A cookie remembers that somebody is signed in, so that Scribe
+              opens your notes right away. It does not say who you are.
             </p>
           </section>
 

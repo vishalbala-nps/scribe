@@ -25,6 +25,7 @@ import {
 } from "firebase/auth"
 import { AuthError, codeOf, toAuthError } from "./errors"
 import { firebaseAuth } from "./firebase"
+import { rememberSignedIn } from "./signed-in-cookie"
 
 export { AuthError, messageOf } from "./errors"
 
@@ -150,7 +151,11 @@ export function changePassword(password: string): Promise<void> {
 
 /** In this browser, in all tabs. */
 export function signOut(): Promise<void> {
-  return orAuthError(() => firebaseSignOut(firebaseAuth()))
+  return orAuthError(async () => {
+    await firebaseSignOut(firebaseAuth())
+    // Firebase tells its listeners a moment later. The landing page may be next.
+    rememberSignedIn(false)
+  })
 }
 
 /**

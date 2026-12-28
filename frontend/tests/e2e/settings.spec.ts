@@ -195,6 +195,7 @@ test.describe("deleting the account", () => {
     expect(await drafts(page)).not.toContain("Topsecret")
     expect(api.notesOf(ada.id)).toEqual([])
     expect(api.foldersOf(ada.id)).toEqual([])
+    expect(await page.context().cookies()).toEqual([])
     await signIn(page, ada.email)
     await expect(problem(page)).toContainText("wrong")
   })

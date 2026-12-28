@@ -5,9 +5,11 @@ import {
   connectAuthEmulator,
   indexedDBLocalPersistence,
   initializeAuth,
+  onAuthStateChanged,
   type Auth,
 } from "firebase/auth"
 import { FIREBASE_EMULATOR, setting } from "@/lib/settings"
+import { rememberSignedIn } from "./signed-in-cookie"
 
 let auth: Auth | undefined
 
@@ -33,5 +35,7 @@ export function firebaseAuth(): Auth {
   if (FIREBASE_EMULATOR) {
     connectAuthEmulator(auth, FIREBASE_EMULATOR, { disableWarnings: true })
   }
+  // At the start and after every change, also in another tab.
+  onAuthStateChanged(auth, (user) => rememberSignedIn(user !== null))
   return auth
 }
