@@ -33,6 +33,10 @@ const ACTIONS = [
 
 export type FolderAction = (typeof ACTIONS)[number]["action"]
 type OnAction = (action: FolderAction) => void
+/** My Notes is not a real folder, so nothing else can be done with it. */
+const ACTIONS_OF_MY_NOTES = ACTIONS.filter(
+  ({ action }) => action === "new-note" || action === "new-folder"
+)
 
 /**
  * A closed menu gives the focus back to where it was opened. Not after "New Note",
@@ -54,9 +58,11 @@ function useMenu(onAction: OnAction) {
 
 /** Opens the menu of a folder with a right click, or a long press on a phone. */
 export function FolderContextMenu({
+  isMyNotes = false,
   onAction,
   children,
 }: {
+  isMyNotes?: boolean
   onAction: OnAction
   children: ReactNode
 }) {
@@ -65,19 +71,21 @@ export function FolderContextMenu({
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-44" onCloseAutoFocus={onCloseAutoFocus}>
-        {ACTIONS.map(({ action, label, Icon }) => (
-          <Fragment key={action}>
-            {action === "delete" && <ContextMenuSeparator />}
-            <ContextMenuItem
-              onSelect={() => select(action)}
-              variant={action === "delete" ? "destructive" : "default"}
-              className="gap-2"
-            >
-              <Icon className="size-4" />
-              {label}
-            </ContextMenuItem>
-          </Fragment>
-        ))}
+        {(isMyNotes ? ACTIONS_OF_MY_NOTES : ACTIONS).map(
+          ({ action, label, Icon }) => (
+            <Fragment key={action}>
+              {action === "delete" && <ContextMenuSeparator />}
+              <ContextMenuItem
+                onSelect={() => select(action)}
+                variant={action === "delete" ? "destructive" : "default"}
+                className="gap-2"
+              >
+                <Icon className="size-4" />
+                {label}
+              </ContextMenuItem>
+            </Fragment>
+          )
+        )}
       </ContextMenuContent>
     </ContextMenu>
   )

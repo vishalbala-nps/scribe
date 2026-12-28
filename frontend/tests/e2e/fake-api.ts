@@ -337,12 +337,13 @@ export class FakeApi {
   private page(owner: string, query: URLSearchParams) {
     const pinned = query.get("pinned") === "true"
     const folderId = query.get("folderId")
+    const wanted = folderId === "root" ? null : folderId
     const search = (query.get("q") ?? "").trim().toLowerCase()
     const start = Number(query.get("page")) * Number(query.get("limit"))
     const end = start + Number(query.get("limit"))
     const found = [...this.notes.values()]
       .filter((note) => note.owner === owner && note.pinned === pinned)
-      .filter((note) => folderId === null || note.folderId === folderId)
+      .filter((note) => folderId === null || note.folderId === wanted)
       .filter(({ title, content }) =>
         [title, content].some((text) => text.toLowerCase().includes(search))
       )

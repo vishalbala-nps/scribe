@@ -37,7 +37,7 @@ export const summaryOf = (note: Note): NoteSummary => ({
 /** The most characters that can be searched for. The API refuses more. */
 export const MAX_SEARCH_LENGTH = 200
 
-/** Which notes a list has. Without a folder, those of all folders. */
+/** Which notes a list has. The folder can be ROOT, and null means all folders. */
 export interface NoteFilter {
   pinned: boolean
   folderId: string | null

@@ -104,7 +104,7 @@ test.describe("the tree", () => {
     await folder(page, "Work").click()
     await expect(item(page, "Note 249 end")).toBeVisible()
     await choose(page, item(page, "Note 240 end"), "Move to")
-    await moveTo(page, "No folder")
+    await moveTo(page, "My Notes")
     await expect(item(page, "Note 240 end")).toHaveCount(0)
     await expect(async () => {
       await list(page).evaluate((element) => {
@@ -168,7 +168,7 @@ test.describe("the open note", () => {
     await panel(page).getByRole("button", { name: "Starred" }).click()
     await panel(page).getByRole("button", { name: "All Notes" }).click()
     await item(page, /Loose/).click()
-    await expect(path(page, "No folder")).toBeVisible()
+    await expect(path(page, "My Notes")).toBeVisible()
   })
 
   test("shows the name of its folder also if the path is too long", async ({
@@ -412,7 +412,7 @@ test.describe("moving a note", () => {
 
     await folder(page, "Home").click()
     await choose(page, item(page, /Alpha/), "Move to")
-    await moveTo(page, "No folder")
+    await moveTo(page, "My Notes")
     await expect(page.getByText("No notes in this folder yet")).toBeVisible()
     await expect.poll(() => api.note(id)?.folderId).toBe(null)
     await panel(page).getByRole("button", { name: "All Notes" }).click()
@@ -508,7 +508,7 @@ test.describe("with the mouse", () => {
     await page.mouse.move(goal.x + 42, goal.y + 11)
   }
 
-  test("a note goes into a folder, and out of it on All Notes", async ({
+  test("a note goes into a folder, and out of it on My Notes", async ({
     page,
     api,
     ada,
@@ -522,8 +522,13 @@ test.describe("with the mouse", () => {
     await expect(folder(page, "Work")).toHaveText("Work1")
     await expect(item(page, /Alpha/)).toContainText("Work")
 
+    // All Notes is no place where a note can be.
     const all = panel(page).getByRole("button", { name: "All Notes" })
     await dragOver(page, item(page, /Alpha/), all)
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    expect(api.note(id)?.folderId).toBe(work.id)
+    await dragOver(page, item(page, /Alpha/), folder(page, "My Notes"))
     await page.mouse.up()
     await expect.poll(() => api.note(id)?.folderId).toBe(null)
 
@@ -625,8 +630,8 @@ test("a new note goes into the open folder", async ({ page, api, ada }) => {
   await expect(heading(page, "Work")).toBeVisible()
   api.deleteFolderElsewhere(work.id)
   await page.getByRole("button", { name: "New Note" }).click()
-  await expect(page.getByText("The note is in no folder")).toBeVisible()
-  await expect(heading(page, "All Notes")).toBeVisible()
+  await expect(page.getByText("The note is in My Notes")).toBeVisible()
+  await expect(heading(page, "My Notes")).toBeVisible()
   await expect(title(page)).toBeFocused()
   expect(api.notesOf(ada.id).map((note) => note.folderId)).toContain(null)
 })
@@ -947,9 +952,8 @@ test("unsaved text says which folder its note is in", async ({
     [ada.id, id] as const
   )
   await page.reload()
-  await expect(page.getByRole("alertdialog")).toContainText(
-    "All Notes › Work › Trips"
-  )
+  await expect(page.getByRole("alertdialog")).toContainText("Work › Trips")
+  await expect(page.getByRole("alertdialog")).not.toContainText("All Notes")
 })
 
 test("names of folders stay private", async ({ page, api, ada }) => {

@@ -299,7 +299,7 @@ class NotesTest extends ApiTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = {"page=-1", "page=x", "page=2147483647", "page=99999999999", "limit=0", "limit=-1",
-			"limit=101", "limit=x", "folderId=x", "pinned=x"})
+			"limit=101", "limit=x", "folderId=x", "folderId=", "folderId=ROOT", "pinned=x"})
 	void anUnusableParameterIsABadRequest(String parameter) throws Exception {
 		ask(anna, GET, NOTES + "?" + parameter, null)
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"));
@@ -319,6 +319,41 @@ class NotesTest extends ApiTest {
 		assertThat(titles(list("?pinned=true"))).containsExactlyInAnyOrder("Loose star", "Work star");
 		assertThat(titles(list("?pinned=false"))).containsExactlyInAnyOrder("Loose", "Work");
 		assertThat(titles(list("?pinned=true&folderId=" + work.getId()))).containsExactly("Work star");
+	}
+
+	@Test
+	void theWordRootListsTheNotesInNoFolder() throws Exception {
+		Folder work = newFolder(anna, "Work");
+		newNote(anna, null, "Milk 1", NOW);
+		newNote(anna, work.getId(), "Milk 2", NOW.plusSeconds(1));
+		newNote(anna, null, "Eggs", NOW.plusSeconds(2));
+		Note star = newNote(anna, null, "Milk 3", NOW.plusSeconds(3));
+		ask(anna, PATCH, NOTES + "/" + star.getId(), "{\"pinned\":true}").andExpect(status().isOk());
+
+		assertThat(titles(list("?folderId=root"))).containsExactly("Milk 3", "Eggs", "Milk 1");
+		assertThat(titles(list("?folderId=root&pinned=true"))).containsExactly("Milk 3");
+		assertThat(titles(list("?folderId=root&pinned=false"))).containsExactly("Eggs", "Milk 1");
+		assertThat(titles(list("?folderId=root&q=milk"))).containsExactly("Milk 3", "Milk 1");
+		String first = list("?folderId=root&limit=2");
+		assertThat(titles(first)).containsExactly("Milk 3", "Eggs");
+		assertThat(JsonPath.<Boolean>read(first, "$.hasMore")).isTrue();
+		String second = list("?folderId=root&limit=2&page=1");
+		assertThat(titles(second)).containsExactly("Milk 1");
+		assertThat(JsonPath.<Boolean>read(second, "$.hasMore")).isFalse();
+	}
+
+	/** Elsewhere, "no folder" is null. */
+	@Test
+	void onlyTheListKnowsTheWordRoot() throws Exception {
+		Folder work = newFolder(anna, "Work");
+		Note note = newNote(anna, work.getId(), "Stays", NOW);
+
+		ask(anna, POST, NOTES, "{\"folderId\":\"root\"}").andExpect(status().isBadRequest());
+		ask(anna, PUT, NOTES + "/" + note.getId() + "/folder", "{\"folderId\":\"root\"}")
+				.andExpect(status().isBadRequest());
+
+		assertThat(titles(list(""))).containsExactly("Stays");
+		assertThat(stored(note.getId()).getFolderId()).isEqualTo(work.getId());
 	}
 
 	private List<String> search(String text) throws Exception {

@@ -32,6 +32,7 @@ import { saveNote } from "@/lib/data/notes"
 import { download, fileNameOf } from "@/lib/download"
 import { folderMessage } from "@/lib/folder-messages"
 import { idsWithin, pathTo } from "@/lib/folder-tree"
+import { folderFor, listOf, MY_NOTES } from "@/lib/my-notes"
 import {
   ALL_NOTES,
   currentPlace,
@@ -169,7 +170,7 @@ function Panels({ person, onAutosave }: Props) {
             if (inFolder === null || !isMissing(error)) throw error
             const note = await create({ ...text, folderId: null })
             toast.error(
-              "The folder does not exist any more. The note is in no folder."
+              `The folder does not exist any more. The note is in ${MY_NOTES}.`
             )
             return note
           }
@@ -178,11 +179,12 @@ function Panels({ person, onAutosave }: Props) {
         if (!text) setNewId(note.id)
         // It would be hidden if the search does not find it.
         endSearch()
-        // A new note has no star, so it would not be in that list.
-        const isHere = currentPlace().folderId === note.folderId
+        // All Notes has every note. Otherwise, the list that it is in is opened: it
+        // has no star, and its folder can be another one than the open one.
+        const isInAll = isSameList(currentPlace(), ALL_NOTES)
         goToPlace({
           view: "all",
-          folderId: isHere ? note.folderId : null,
+          folderId: isInAll ? null : listOf(note.folderId),
           noteId: note.id,
         })
         return note.id
@@ -197,7 +199,7 @@ function Panels({ person, onAutosave }: Props) {
   const addNote = useCallback(async () => {
     if (isCreating) return
     setIsCreating(true)
-    await createNote(undefined, currentPlace().folderId)
+    await createNote(undefined, folderFor(currentPlace().folderId))
     setIsCreating(false)
   }, [isCreating, createNote])
   useShortcut(
@@ -289,15 +291,20 @@ function Panels({ person, onAutosave }: Props) {
     if (what.kind === "note") setBusyId(null)
   }
 
-  function actOnFolder(action: FolderAction, folder: Folder) {
+  /** Without a folder, it is about My Notes. */
+  function actOnFolder(action: FolderAction, folder: Folder | null) {
     if (action === "new-note") {
       search.end()
-      goToPlace({ view: "all", folderId: folder.id, noteId: null })
+      goToPlace({
+        view: "all",
+        folderId: listOf(folder?.id ?? null),
+        noteId: null,
+      })
       if (!isWide()) setPanelOpen(false)
       void addNote()
     } else if (action === "new-folder") {
       setQuestion({ about: action, parent: folder })
-    } else {
+    } else if (folder) {
       // The question says how many notes are in it.
       if (action === "delete") folders.reload()
       setQuestion({ about: action, folder })
@@ -328,12 +335,13 @@ function Panels({ person, onAutosave }: Props) {
     setBusyFolderId(null)
   }
 
-  /** For example "All Notes › Work › Trips". */
+  /** For example "Work › Trips". */
   function locationOf(id: string | null) {
+    if (id === null) return MY_NOTES
     if (!folders.list) return undefined
     const path = pathTo(folders.list, id)
-    if (id !== null && path.length === 0) return "In a deleted folder"
-    return ["All Notes", ...path.map(({ name }) => name)].join(" › ")
+    if (path.length === 0) return "In a deleted folder"
+    return path.map(({ name }) => name).join(" › ")
   }
 
   function restoreDraft({ noteId, text, changed }: RecoveryItem) {
@@ -399,7 +407,7 @@ function Panels({ person, onAutosave }: Props) {
           }
           importButton={
             <ImportNotes
-              into={folderId}
+              into={folderFor(folderId)}
               nameOf={folders.nameOf}
               onOne={({ title, content }, into) =>
                 createNote({ title, content }, into)
@@ -428,7 +436,7 @@ function Panels({ person, onAutosave }: Props) {
           folders={folders.list}
           onOpenFolder={(id) => {
             search.end()
-            goToPlace({ view: "all", folderId: id, noteId })
+            goToPlace({ view: "all", folderId: listOf(id), noteId })
           }}
           onBack={backToList}
           onStar={star}

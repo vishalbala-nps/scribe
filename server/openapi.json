@@ -527,7 +527,6 @@
           "name" : "folderId",
           "required" : false,
           "schema" : {
-            "format" : "uuid",
             "type" : "string"
           }
         }, {

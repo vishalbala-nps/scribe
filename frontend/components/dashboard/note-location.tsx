@@ -1,6 +1,7 @@
-import { Folder, NotebookText } from "lucide-react"
+import { Folder, StickyNote } from "lucide-react"
 import type { Folder as FolderData } from "@/lib/data/folders"
 import { pathTo } from "@/lib/folder-tree"
+import { MY_NOTES } from "@/lib/my-notes"
 
 interface Props {
   /** Undefined while they are not loaded. */
@@ -16,12 +17,12 @@ export function NoteLocation({ folders, folderId, onOpen }: Props) {
   // The note's folder is not in the tree, so there is nothing right to say.
   if (folderId !== null && names.length === 0) return null
 
-  const Icon = folderId === null ? NotebookText : Folder
+  const Icon = folderId === null ? StickyNote : Folder
   const outer = names.slice(0, -1).join(" › ")
   return (
     <button
       className="hidden min-w-0 items-center rounded-md px-1.5 py-1 text-xs font-medium hover:bg-muted md:flex"
-      title={names.join(" › ") || "All Notes"}
+      title={names.join(" › ") || MY_NOTES}
       onClick={onOpen}
     >
       <Icon className="mr-1.5 size-3.5 shrink-0" />
@@ -32,7 +33,7 @@ export function NoteLocation({ folders, folderId, onOpen }: Props) {
           <span className="shrink-0 whitespace-pre"> › </span>
         </>
       )}
-      <span className="truncate">{names.at(-1) ?? "No folder"}</span>
+      <span className="truncate">{names.at(-1) ?? MY_NOTES}</span>
     </button>
   )
 }

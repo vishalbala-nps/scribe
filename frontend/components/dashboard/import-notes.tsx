@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { ImportProblem, NoteToImport } from "@/lib/import/read-files"
+import { MY_NOTES } from "@/lib/my-notes"
 import { type Import, useImport } from "@/lib/use-import"
 import { countOf } from "@/lib/utils"
 
@@ -24,7 +25,7 @@ export function ImportNotes({
   onOne,
   onImported,
 }: {
-  /** The open folder, or null. */
+  /** The folder that the notes go into. Null means My Notes. */
   into: string | null
   nameOf: (folderId: string | null) => string | undefined
   onOne: (note: NoteToImport, into: string | null) => Promise<unknown>
@@ -104,7 +105,7 @@ function ImportDialog({
           <DialogTitle>Import notes</DialogTitle>
           <DialogDescription className="break-words" role="status">
             {step === "asking"
-              ? whatIsAdded(notes, folderName)
+              ? whatIsAdded(current, folderName)
               : isRunning
                 ? `${handled} of ${notes.length}`
                 : step === "done" && imported === notes.length
@@ -150,18 +151,20 @@ function ImportDialog({
 }
 
 /** For example "12 notes in 3 folders will be added to “Work”." */
-function whatIsAdded(notes: NoteToImport[], folderName: string | undefined) {
+function whatIsAdded({ notes, into }: Import, folderName: string | undefined) {
   if (notes.length === 0) return "There are no notes to import."
   const folders = new Set<string>()
   for (const { folders: path } of notes) {
     path.forEach((_, i) => folders.add(path.slice(0, i + 1).join("/")))
   }
+  // The folders of a zip are put next to My Notes, not into it.
+  const goal = into === null && folders.size === 0 ? MY_NOTES : folderName
   const what =
     countOf(notes.length, "note") +
     (folders.size > 0 ? ` in ${countOf(folders.size, "folder")}` : "")
-  return folderName === undefined
+  return goal === undefined
     ? `${what} will be added.`
-    : `${what} will be added to “${folderName}”.`
+    : `${what} will be added to “${goal}”.`
 }
 
 function Problems({ problems }: { problems: ImportProblem[] }) {

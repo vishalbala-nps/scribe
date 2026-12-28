@@ -97,6 +97,15 @@ it("a note that does not exist is null, and a problem is an error", async () => 
   ).rejects.toThrow()
 })
 
+it("a list says whether it is about all notes or those in no folder", async () => {
+  answer = () => Response.json({ items: [], hasMore: false })
+  for (const folderId of [null, "root", ID])
+    await listNotes({ pinned: false, folderId, search: "", page: 0 })
+  expect(
+    requests.map(({ url }) => new URL(url).searchParams.get("folderId"))
+  ).toEqual([null, "root", ID])
+})
+
 it("a request without an answer fails after 30 seconds", async () => {
   const timeout = vi.spyOn(AbortSignal, "timeout")
   const abort = new AbortController()

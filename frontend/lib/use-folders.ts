@@ -8,6 +8,7 @@ import { isMissing, problemOf } from "@/lib/api"
 import {
   createFolder,
   deleteFolder,
+  type Folder,
   type FolderList,
   listFolders,
   moveFolder,
@@ -16,6 +17,9 @@ import {
 import { buildTree, idsWithin, pathTo } from "@/lib/folder-tree"
 
 const FOLDERS = ["folders"]
+
+const notesIn = (folders: Folder[]) =>
+  folders.reduce((sum, { noteCount }) => sum + noteCount, 0)
 
 /**
  * Asks the API for all folders and their numbers of notes again. An answer that is
@@ -82,6 +86,8 @@ export function useFolders(openId: string | null) {
     list: all,
     tree,
     noteCount: data?.noteCount,
+    /** How many notes are in no folder. */
+    myNoteCount: data && data.noteCount - notesIn(data.folders),
     /** Nothing could be loaded. */
     hasFailed: isError && !data,
     tryAgain: () => void refetch(),
@@ -119,9 +125,11 @@ export function useFolders(openId: string | null) {
     remove: async (id: string) => {
       const gone = idsWithin(all ?? [], id)
       await deleteFolder(id)
-      change((list) => ({
-        ...list,
-        folders: list.folders.filter((folder) => !gone.has(folder.id)),
+      change(({ folders, noteCount }) => ({
+        folders: folders.filter((folder) => !gone.has(folder.id)),
+        // Otherwise, these notes would count as notes in no folder for a moment.
+        noteCount:
+          noteCount - notesIn(folders.filter((folder) => gone.has(folder.id))),
       }))
       return gone
     },

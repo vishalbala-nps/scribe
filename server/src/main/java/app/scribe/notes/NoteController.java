@@ -38,11 +38,12 @@ class NoteController {
 	record MoveNote(UUID folderId) {
 	}
 
+	/** "folderId" is the ID of a folder, or "root" for the notes in no folder. */
 	@GetMapping
 	NotePage list(@AuthenticationPrincipal String userId,
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "50") int limit,
-			@RequestParam(required = false) UUID folderId,
+			@RequestParam(required = false) String folderId,
 			@RequestParam(required = false) Boolean pinned,
 			@RequestParam(required = false) String q) {
 		return notes.list(userId, folderId, pinned, q, page, limit);

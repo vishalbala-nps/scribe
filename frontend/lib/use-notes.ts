@@ -24,6 +24,7 @@ import {
   setPinned,
   summaryOf,
 } from "@/lib/data/notes"
+import { listOf } from "@/lib/my-notes"
 import type { ListPlace } from "@/lib/use-address"
 import { useAutosaveStatus } from "@/lib/use-autosave"
 import { reloadFolders } from "@/lib/use-folders"
@@ -65,7 +66,7 @@ function belongsTo(note: NoteSummary, filter: NoteFilter, list: List): boolean {
   // Only the API knows what a search finds. What it has found stays, also while
   // somebody changes the text.
   if (filter.search) return has(list, note.id)
-  return filter.folderId === null || note.folderId === filter.folderId
+  return filter.folderId === null || listOf(note.folderId) === filter.folderId
 }
 
 const has = (list: List, id: string) =>
@@ -110,8 +111,8 @@ function withNote(list: List, note: NoteSummary): List {
 }
 
 /**
- * The notes of a folder or of all folders, and everything that changes them. With a
- * search, what it finds in all folders.
+ * The notes of a folder, of My Notes or of all folders, and everything that changes
+ * them. With a search, what it finds in all folders.
  */
 export function useNotes(
   autosave: Autosave,

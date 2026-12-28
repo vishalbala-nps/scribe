@@ -39,7 +39,7 @@ export function RecoveryDialog({
 }: {
   kind: RecoveryKind
   text: NoteText
-  /** Where the note is, for example "All Notes › Work". */
+  /** Where the note is, for example "Work › Trips". */
   location?: string
   /** For example "1 of 3", when there is more than one. */
   position?: string

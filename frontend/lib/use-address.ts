@@ -6,7 +6,10 @@ export type View = "all" | "starred"
 /** One of the lists. */
 export interface ListPlace {
   view: View
-  /** Shows only the notes in this folder. Always null for starred notes. */
+  /**
+   * Shows only the notes in this folder, or in none if it is ROOT. Null shows those of
+   * all folders. Always null for starred notes.
+   */
   folderId: string | null
 }
 

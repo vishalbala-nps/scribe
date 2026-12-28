@@ -27,6 +27,8 @@ class NoteService {
 	private static final int MAX_SEARCH_LENGTH = 200;
 	/** Far more than anybody has. Keeps the position of a note within a number. */
 	private static final int MAX_PAGE = 1_000_000;
+	/** Instead of the ID of a folder, this lists the notes that are in none. */
+	private static final String ROOT = "root";
 
 	private final NoteRepository notes;
 	private final FolderRepository folders;
@@ -44,15 +46,29 @@ class NoteService {
 	record NotePage(List<NoteSummary> items, boolean hasMore) {
 	}
 
-	/** Leaves out every filter that is null. An empty "search" gives all notes. */
-	NotePage list(String userId, UUID folderId, Boolean pinned, String search, int page, int limit) {
+	/**
+	 * Leaves out every filter that is null. An empty "search" gives all notes.
+	 * "folder" is an ID or "root".
+	 */
+	NotePage list(String userId, String folder, Boolean pinned, String search, int page, int limit) {
 		String text = search == null ? "" : search.strip();
 		if (page < 0 || page > MAX_PAGE || limit < 1 || limit > MAX_LIMIT || text.length() > MAX_SEARCH_LENGTH) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "bad_request");
 		}
-		Slice<NoteSummary> found = notes.page(userId, folderId, pinned, text.isEmpty() ? null : pattern(text),
-				PageRequest.of(page, limit));
+		boolean inRoot = ROOT.equals(folder);
+		UUID folderId = folder == null || inRoot ? null : idOf(folder);
+		Slice<NoteSummary> found = notes.page(userId, folderId, inRoot, pinned,
+				text.isEmpty() ? null : pattern(text), PageRequest.of(page, limit));
 		return new NotePage(found.getContent(), found.hasNext());
+	}
+
+	private static UUID idOf(String text) {
+		try {
+			return UUID.fromString(text);
+		}
+		catch (IllegalArgumentException error) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "bad_request");
+		}
 	}
 
 	/**

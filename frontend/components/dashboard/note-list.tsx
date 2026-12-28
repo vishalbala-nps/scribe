@@ -11,6 +11,7 @@ import type { Folder } from "@/lib/data/folders"
 import type { NoteSummary } from "@/lib/data/notes"
 import { pathTo } from "@/lib/folder-tree"
 import { FOLDER_GONE } from "@/lib/folder-messages"
+import { MY_NOTES, ROOT } from "@/lib/my-notes"
 import { groupByDate } from "@/lib/note-dates"
 import { ALL_NOTES, type ListPlace } from "@/lib/use-address"
 import type { Folders } from "@/lib/use-folders"
@@ -65,7 +66,8 @@ export function NoteList({
   const path = pathTo(folders.list ?? [], folderId)
   const folder = path.at(-1)
   // Also if it belongs to somebody else. The API does not tell the difference.
-  const isUnknown = folderId !== null && !!folders.list && !folder
+  const isUnknown =
+    folderId !== null && folderId !== ROOT && !!folders.list && !folder
   const count = notes.starred.length + others.length
 
   const group = (label: ReactNode, items: NoteSummary[]) => (
@@ -133,7 +135,9 @@ export function NoteList({
                   ? "Starred"
                   : folderId === null
                     ? "All Notes"
-                    : (folder?.name ?? "Folder")}
+                    : folderId === ROOT
+                      ? MY_NOTES
+                      : (folder?.name ?? "Folder")}
             </h1>
           </div>
           {!isUnknown && (
@@ -205,7 +209,9 @@ export function NoteList({
                     ? "No starred notes yet"
                     : folderId === null
                       ? "No notes yet"
-                      : "No notes in this folder yet"}
+                      : folderId === ROOT
+                        ? "No notes here yet"
+                        : "No notes in this folder yet"}
               </p>
             )}
             {notes.starred.length > 0 &&

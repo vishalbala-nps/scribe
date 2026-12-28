@@ -117,7 +117,7 @@ test("a zip brings its folders, and uses those that are there", async ({
     })
   )
   await expect(question(page)).toContainText(
-    "5 notes in 4 folders will be added"
+    "5 notes in 4 folders will be added."
   )
   await press(page, "Import")
   await expect(question(page)).toContainText("5 notes imported.")

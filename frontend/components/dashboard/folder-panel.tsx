@@ -1,4 +1,10 @@
-import { FolderPlus, Loader2, NotebookText, Star } from "lucide-react"
+import {
+  FolderPlus,
+  Loader2,
+  NotebookText,
+  Star,
+  StickyNote,
+} from "lucide-react"
 import { useEffect } from "react"
 import {
   type FolderAction,
@@ -15,6 +21,7 @@ import {
 } from "@/components/ui/context-menu"
 import type { Folder as FolderType } from "@/lib/data/folders"
 import { idsWithin } from "@/lib/folder-tree"
+import { MY_NOTES, ROOT } from "@/lib/my-notes"
 import type { ListPlace } from "@/lib/use-address"
 import { type Dragged, dragProps, useDropTargets } from "@/lib/use-drag"
 import type { Folders } from "@/lib/use-folders"
@@ -32,6 +39,15 @@ const viewClass = (isOpen: boolean) =>
   )
 const targetClass = (isTarget: boolean) =>
   cn("rounded-lg", isTarget && "ring-2 ring-primary/60 ring-inset")
+
+const MENU_OPEN =
+  "data-[state=open]:bg-muted/80 data-[state=open]:ring-1 data-[state=open]:ring-primary/30 data-[state=open]:ring-inset"
+
+/** Nothing for 0, or while it is not known. */
+const NoteCount = ({ count = 0 }: { count?: number }) =>
+  count > 0 && (
+    <span className="shrink-0 text-xs tabular-nums opacity-80">{count}</span>
+  )
 
 /** The panel on the left. On phones, it slides over the list. */
 export function FolderPanel({
@@ -53,8 +69,9 @@ export function FolderPanel({
   busyId: string | null
   onSelect: (place: ListPlace) => void
   onNewFolder: () => void
-  onAction: (action: FolderAction, folder: FolderType) => void
-  /** Something was dropped on a folder, or on "All Notes" (null). */
+  /** Without a folder, it is about My Notes. */
+  onAction: (action: FolderAction, folder: FolderType | null) => void
+  /** Something was dropped on a folder, or on My Notes (null). */
   onDrop: (what: Dragged, folderId: string | null) => void
   onClose: () => void
 }) {
@@ -77,6 +94,7 @@ export function FolderPanel({
   }, [waitingId])
 
   const isAll = place?.view === "all" && place.folderId === null
+  const isMyNotes = place?.folderId === ROOT
   const isStarred = place?.view === "starred"
   return (
     <>
@@ -99,10 +117,7 @@ export function FolderPanel({
         <nav className="flex flex-1 flex-col overflow-y-auto p-2 pt-3">
           <ContextMenu>
             <ContextMenuTrigger asChild>
-              <div
-                {...dropProps(null)}
-                className={cn(viewClass(isAll), targetClass(over === null))}
-              >
+              <div className={viewClass(isAll)}>
                 <button
                   aria-current={isAll ? "true" : undefined}
                   className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left"
@@ -147,6 +162,30 @@ export function FolderPanel({
               <FolderPlus className="size-4" />
             </Button>
           </div>
+          <FolderContextMenu
+            isMyNotes
+            onAction={(action) => onAction(action, null)}
+          >
+            <div
+              {...dropProps(null)}
+              className={cn(targetClass(over === null), MENU_OPEN, "mt-1")}
+            >
+              <button
+                aria-current={isMyNotes ? "true" : undefined}
+                className={cn(
+                  viewClass(isMyNotes),
+                  // As far to the right as the folders below, which have an arrow.
+                  "gap-2 py-2 pr-2 pl-[30px] text-left md:py-1.5 md:pl-6",
+                  !isMyNotes && "font-normal"
+                )}
+                onClick={() => onSelect({ view: "all", folderId: ROOT })}
+              >
+                <StickyNote className="size-4 shrink-0" />
+                <span className="flex-1 truncate">{MY_NOTES}</span>
+                <NoteCount count={folders.myNoteCount} />
+              </button>
+            </div>
+          </FolderContextMenu>
           {folders.hasFailed ? (
             <div className="space-y-2 p-4 text-center">
               <p role="alert" className="text-xs text-muted-foreground">
@@ -159,7 +198,7 @@ export function FolderPanel({
           ) : !folders.list ? (
             <Loading />
           ) : (
-            <div className="mt-1">
+            <div>
               <FolderTree
                 nodes={folders.tree}
                 selectedId={place?.folderId ?? null}
@@ -170,11 +209,7 @@ export function FolderPanel({
                   node.id === busyId ? (
                     <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
                   ) : (
-                    node.noteCount > 0 && (
-                      <span className="shrink-0 text-xs tabular-nums opacity-80">
-                        {node.noteCount}
-                      </span>
-                    )
+                    <NoteCount count={node.noteCount} />
                   )
                 }
                 wrap={(node, row) => (
@@ -187,7 +222,7 @@ export function FolderPanel({
                       className={cn(
                         targetClass(over === node.id),
                         node.id === busyId && "pointer-events-none opacity-60",
-                        "data-[state=open]:bg-muted/80 data-[state=open]:ring-1 data-[state=open]:ring-primary/30 data-[state=open]:ring-inset"
+                        MENU_OPEN
                       )}
                     >
                       {row}

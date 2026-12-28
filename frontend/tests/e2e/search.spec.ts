@@ -172,9 +172,9 @@ test("ends with the X, Escape, a folder and a new note", async ({
   await item(page, /Beta/).click()
   await page
     .getByRole("article")
-    .getByRole("button", { name: "No folder" })
+    .getByRole("button", { name: "My Notes" })
     .click()
-  await expect(dashboard(page)).toBeVisible()
+  await expect(heading(page, "My Notes")).toBeVisible()
   await expect(title(page)).toHaveValue("Beta")
 })
 

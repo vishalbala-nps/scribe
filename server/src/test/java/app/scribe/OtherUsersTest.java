@@ -113,6 +113,7 @@ class OtherUsersTest extends ApiTest {
 		User ben = newUser();
 		Folder annasFolder = newFolder(anna, "Private");
 		newNote(anna, annasFolder.getId(), "Private", NOW);
+		newNote(anna, null, "Also private", NOW);
 		newNote(ben, null, "Mine", NOW);
 
 		ask(ben, HttpMethod.GET, "/api/v1/notes?userId=" + anna.getId(), null)
@@ -122,7 +123,11 @@ class OtherUsersTest extends ApiTest {
 		ask(ben, HttpMethod.GET, "/api/v1/notes?folderId=" + annasFolder.getId(), null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items.length()").value(0));
-		// Both notes contain "text of".
+		ask(ben, HttpMethod.GET, "/api/v1/notes?folderId=root", null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].title").value("Mine"));
+		// All notes contain "text of".
 		ask(ben, HttpMethod.GET, "/api/v1/notes?q=text of", null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items.length()").value(1))

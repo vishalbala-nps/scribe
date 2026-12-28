@@ -2,6 +2,7 @@ import { DeleteFolderDialog } from "@/components/dashboard/delete-folder-dialog"
 import { FolderNameDialog } from "@/components/dashboard/folder-name-dialog"
 import { MoveDialog } from "@/components/dashboard/move-dialog"
 import type { Folder } from "@/lib/data/folders"
+import { MY_NOTES } from "@/lib/my-notes"
 import type { Folders } from "@/lib/use-folders"
 import type { NoteToMove, useMove } from "@/lib/use-move"
 
@@ -76,7 +77,7 @@ export function FolderDialogs({
         <MoveDialog
           title="Move note"
           name={note.title || "No Title"}
-          none="No folder"
+          none={MY_NOTES}
           from={note.folderId}
           folders={folders}
           onMove={(to) => moveNote(note, to)}
