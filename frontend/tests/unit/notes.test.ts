@@ -17,7 +17,12 @@ let answer: (request: Request) => Response | Promise<Response>
 
 const problem = (status: number, code = "x") =>
   Response.json({ status, code, title: "" }, { status })
-const saved = () => Response.json({ id: ID, updatedAt: "2026-01-01T00:00:00Z" })
+const saved = () =>
+  Response.json({
+    id: ID,
+    updatedAt: "2026-01-01T00:00:00Z",
+    folderId: "f1",
+  })
 
 beforeEach(() => {
   requests.length = 0
@@ -31,9 +36,10 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-it("a save sends only what was changed, and gives the time of the API", async () => {
+it("a save sends only what was changed, and gives the time and folder of the API", async () => {
   expect(await saveNote(ID, { title: "New" })).toEqual({
     savedAt: "2026-01-01T00:00:00Z",
+    folderId: "f1",
   })
   expect(requests[0].method).toBe("PATCH")
   expect(await requests[0].json()).toEqual({ title: "New" })
@@ -86,7 +92,9 @@ it("a note that does not exist is null, and a problem is an error", async () => 
   answer = () => problem(500)
   await expect(openNote(ID)).rejects.toMatchObject({ problem: "unknown" })
   await expect(deleteNote(ID)).rejects.toMatchObject({ problem: "unknown" })
-  await expect(listNotes({ pinned: false, page: 0 })).rejects.toThrow()
+  await expect(
+    listNotes({ pinned: false, folderId: null, page: 0 })
+  ).rejects.toThrow()
 })
 
 it("a request without an answer fails after 30 seconds", async () => {

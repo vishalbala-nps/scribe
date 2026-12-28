@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import type { BrowserContext, Route } from "@playwright/test"
 import { test as base } from "./fixtures"
+import type { Folder } from "../../lib/data/folders"
 import type { Note } from "../../lib/data/notes"
 import { createPerson } from "./people"
 
@@ -10,9 +11,12 @@ const MAX_BYTES = 1_000_000
 type Ada = Awaited<ReturnType<typeof createPerson>>
 type Token = { sub: string; email_verified: boolean; auth_time: number }
 type Owned = Note & { owner: string }
-/** Which request to stop. Without "id", any note matches. */
+type OwnedFolder = Omit<Folder, "noteCount"> & { owner: string }
+type Body = Partial<Note> & { name?: string; parentId?: string | null }
+/** Which request to stop. Without "id", any note matches, or any folder. */
 interface Match {
-  method: "GET" | "POST" | "PATCH" | "DELETE"
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE"
+  on?: "notes" | "folders"
   id?: string
   /** Only requests for a list, with this in the address. */
   list?: string
@@ -22,13 +26,13 @@ interface Rule extends Match {
   fail: boolean
 }
 
-/** Behaves like the API in ../server, for signing in and for notes. */
+/** Behaves like the API in ../server, for signing in, notes and folders. */
 export class FakeApi {
   /** Answers every request with this status, or not at all with "offline". */
   broken: number | "offline" | null = null
   /** One entry per request about the account: the address. */
   readonly requests: string[] = []
-  /** The same for notes, with what was sent and what was answered. */
+  /** The same for notes and folders, with what was sent and what was answered. */
   readonly noteRequests: {
     method: string
     path: string
@@ -38,6 +42,7 @@ export class FakeApi {
   readonly tokens: string[] = []
   private readonly signedOutAt = new Map<string, number>()
   private readonly notes = new Map<string, Owned>()
+  private readonly folders = new Map<string, OwnedFolder>()
   private rules: Rule[] = []
   private waiting: (() => void)[] = []
   private lastTime = 0
@@ -75,7 +80,32 @@ export class FakeApi {
   }
   deleteElsewhere = (id: string) => this.notes.delete(id)
 
-  saves = () => this.noteRequests.filter(({ method }) => method === "PATCH")
+  addFolder(owner: string, name: string, parentId: string | null = null) {
+    const folder = { id: randomUUID(), name, parentId, owner }
+    this.folders.set(folder.id, folder)
+    return folder
+  }
+  folder = (id: string) => this.folders.get(id)
+  foldersOf = (owner: string) =>
+    [...this.folders.values()].filter((folder) => folder.owner === owner)
+  moveFolderElsewhere(id: string, parentId: string | null) {
+    this.folders.get(id)!.parentId = parentId
+  }
+  /** With everything in it. */
+  deleteFolderElsewhere(id: string) {
+    for (const folder of [...this.folders.values()]) {
+      if (folder.parentId === id) this.deleteFolderElsewhere(folder.id)
+    }
+    for (const note of [...this.notes.values()]) {
+      if (note.folderId === id) this.notes.delete(note.id)
+    }
+    this.folders.delete(id)
+  }
+
+  saves = () =>
+    this.noteRequests.filter(
+      ({ method, path }) => method === "PATCH" && path.startsWith("/notes")
+    )
   lists = () => this.noteRequests.filter(({ path }) => path.includes("?"))
 
   failNext(match: Match) {
@@ -122,8 +152,8 @@ export class FakeApi {
     if (this.broken === "offline") return route.abort("connectionrefused")
     const token = request.headers()["authorization"]?.replace("Bearer ", "")
     const path = request.url().replace(API, "")
-    const isNote = path.startsWith("/notes")
-    if (!isNote) this.requests.push(`${method} ${path}`)
+    const isData = /^\/(notes|folders)/.test(path)
+    if (!isData) this.requests.push(`${method} ${path}`)
     if (this.broken) return refuse(this.broken, "internal_error")
     if (!token) return refuse(401, "unauthorized")
     this.tokens.push(token)
@@ -138,9 +168,9 @@ export class FakeApi {
       this.signOutEverywhere(person.sub)
       return answer(204)
     }
-    if (!isNote) return answer(200, { id: person.sub })
+    if (!isData) return answer(200, { id: person.sub })
 
-    const body = request.postDataJSON() as Partial<Note> | null
+    const body = request.postDataJSON() as Body | null
     const logged: FakeApi["noteRequests"][number] = {
       method,
       path,
@@ -153,10 +183,11 @@ export class FakeApi {
     }
 
     const [address, query] = path.split("?")
-    const id = address.split("/")[2]
+    const [, on, id] = address.split("/")
     const index = this.rules.findIndex(
       (rule) =>
         rule.method === method &&
+        (rule.on ?? "notes") === on &&
         (rule.id === undefined || rule.id === id) &&
         (rule.list === undefined || (!id && query?.includes(rule.list)))
     )
@@ -164,12 +195,24 @@ export class FakeApi {
 
     // A list is answered as it was when it was asked for, even if that takes long.
     if (!id && method === "GET") {
-      const page = this.page(person.sub, new URLSearchParams(query))
+      const page =
+        on === "folders"
+          ? this.folderList(person.sub)
+          : this.page(person.sub, new URLSearchParams(query))
       if (rule?.hold) await new Promise<void>((go) => this.waiting.push(go))
       return rule?.fail ? refuse(500, "internal_error") : send(200, page)
     }
     if (rule?.hold) await new Promise<void>((go) => this.waiting.push(go))
     if (rule?.fail) return refuse(500, "internal_error")
+
+    const mine = (folderId?: string | null) =>
+      !folderId || this.folders.get(folderId)?.owner === person.sub
+    if (on === "folders") {
+      const [status, content] = this.changeFolder(person.sub, method, id, body)
+      return typeof content === "string"
+        ? refuse(status, content)
+        : send(status, content)
+    }
 
     if (
       (body?.title?.length ?? 0) > 500 ||
@@ -178,11 +221,10 @@ export class FakeApi {
       return refuse(422, "content_too_long")
     if (method === "POST") {
       const { title, content, folderId } = body ?? {}
-      // There are no folders in these tests.
-      if (folderId) return refuse(404, "not_found")
+      if (!mine(folderId)) return refuse(404, "not_found")
       return send(
         201,
-        full(this.addNote(person.sub, defined({ title, content })))
+        full(this.addNote(person.sub, defined({ title, content, folderId })))
       )
     }
     const note = this.notes.get(id)
@@ -198,15 +240,69 @@ export class FakeApi {
       Object.assign(note, text, defined({ pinned }))
       return send(200, summary(note))
     }
+    if (method === "PUT") {
+      if (!mine(body?.folderId)) return refuse(404, "not_found")
+      note.folderId = body?.folderId ?? null
+      return send(200, summary(note))
+    }
     return send(200, full(note))
   }
 
+  /** Gives a status with the answer, or with the code of an error. */
+  private changeFolder(
+    owner: string,
+    method: string,
+    id: string | undefined,
+    body: Body | null
+  ): [number, object | string | undefined] {
+    const isMine = (id: string) => this.folders.get(id)?.owner === owner
+    const parentId = body?.parentId ?? null
+    if ((id && !isMine(id)) || (parentId && !isMine(parentId)))
+      return [404, "not_found"]
+    if (method === "DELETE") {
+      this.deleteFolderElsewhere(id!)
+      return [204, undefined]
+    }
+    if (method === "PUT") {
+      for (let above = parentId; above;) {
+        if (above === id) return [422, "folder_cycle"]
+        above = this.folders.get(above)!.parentId
+      }
+      this.moveFolderElsewhere(id!, parentId)
+      return [200, this.counted(this.folders.get(id!)!)]
+    }
+    const name = body?.name?.trim()
+    if (!name) return [422, "name_required"]
+    if (name.length > 255) return [422, "name_too_long"]
+    if (method === "POST")
+      return [201, this.counted(this.addFolder(owner, name, parentId))]
+    const folder = this.folders.get(id!)!
+    folder.name = name
+    return [200, this.counted(folder)]
+  }
+
+  private counted = ({ id, name, parentId }: OwnedFolder): Folder => ({
+    id,
+    name,
+    parentId,
+    noteCount: [...this.notes.values()].filter((note) => note.folderId === id)
+      .length,
+  })
+  private folderList = (owner: string) => ({
+    folders: this.foldersOf(owner)
+      .map(this.counted)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    noteCount: this.notesOf(owner).length,
+  })
+
   private page(owner: string, query: URLSearchParams) {
     const pinned = query.get("pinned") === "true"
+    const folderId = query.get("folderId")
     const start = Number(query.get("page")) * Number(query.get("limit"))
     const end = start + Number(query.get("limit"))
     const found = [...this.notes.values()]
       .filter((note) => note.owner === owner && note.pinned === pinned)
+      .filter((note) => folderId === null || note.folderId === folderId)
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
     return {
       items: found.slice(start, end).map(summary),

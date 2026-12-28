@@ -9,8 +9,12 @@ export type NotePatch = Partial<NoteText>
  */
 export type SaveProblem = "failed" | "missing" | "signed-out" | "too-long"
 
-/** "savedAt" is the time that the API gave this save. */
-export type SaveResult = { savedAt: string } | SaveProblem
+/** What the API answered: the time of this save, and the folder the note is in. */
+export interface Saved {
+  savedAt: string
+  folderId: string | null
+}
+export type SaveResult = Saved | SaveProblem
 
 export type SaveNote = (id: string, patch: NotePatch) => Promise<SaveResult>
 
@@ -20,7 +24,7 @@ export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | SaveProblem
 const canRetry = (problem: SaveProblem | null) =>
   problem === "failed" || problem === "signed-out"
 
-type SavedListener = (id: string, patch: NotePatch, savedAt: string) => void
+type SavedListener = (id: string, patch: NotePatch, saved: Saved) => void
 type FailedListener = (problem: "failed" | "too-long") => void
 
 const TYPING_DELAY = 2000
@@ -196,7 +200,7 @@ export class Autosave {
         this.schedule(id, entry, TYPING_DELAY)
       }
       for (const listener of this.savedListeners) {
-        listener(id, patch, result.savedAt)
+        listener(id, patch, result)
       }
     } else {
       const isNew = entry.problem !== result

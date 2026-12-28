@@ -1,19 +1,22 @@
 import {
   type InfiniteData,
+  infiniteQueryOptions,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo } from "react"
+import { isMissing } from "@/lib/api"
 import type { Autosave, NotePatch } from "@/lib/autosave/autosave"
 import type { NoteText } from "@/lib/autosave/drafts"
 import {
   createNote,
   deleteNote,
-  isMissing,
   listNotes,
+  moveNote,
   type NewNote,
   type Note,
+  type NoteFilter,
   type NotePage,
   type NoteSummary,
   openNote,
@@ -21,29 +24,38 @@ import {
   setPinned,
   summaryOf,
 } from "@/lib/data/notes"
+import type { ListPlace } from "@/lib/use-address"
 import { useAutosaveStatus } from "@/lib/use-autosave"
+import { reloadFolders } from "@/lib/use-folders"
 
 /** "loaded" changes when the text comes from the API again, not when it is saved. */
 export type LoadedNote = Note & { loaded: number }
 type List = InfiniteData<NotePage, number>
 
 const LISTS = ["notes"]
-const listKey = (pinned: boolean) => [...LISTS, { pinned }]
-const noteKey = (id: string) => ["note", id]
+const listKey = (filter: NoteFilter) => [...LISTS, filter]
+const NOTES = ["note"]
+const noteKey = (id: string) => [...NOTES, id]
 
 const time = (note: { updatedAt: string }) => Date.parse(note.updatedAt)
 let loads = 0
 
-/** Starred notes and all others are two lists, so both can be loaded in pages. */
-function useList(pinned: boolean) {
-  return useInfiniteQuery({
-    queryKey: listKey(pinned),
+/**
+ * Starred notes and all others are two lists, so both can be loaded in pages. Each
+ * folder has two lists of its own.
+ */
+const listOptions = (filter: NoteFilter) =>
+  infiniteQueryOptions({
+    queryKey: listKey(filter),
     queryFn: ({ pageParam: page, signal }) =>
-      listNotes({ pinned, page }, signal),
+      listNotes({ ...filter, page }, signal),
     initialPageParam: 0,
-    getNextPageParam: (last, _, page) => (last.hasMore ? page + 1 : undefined),
+    getNextPageParam: (last: NotePage, _, page) =>
+      last.hasMore ? page + 1 : undefined,
   })
-}
+
+const belongsTo = (note: NoteSummary, { pinned, folderId }: NoteFilter) =>
+  note.pinned === pinned && (folderId === null || note.folderId === folderId)
 
 /**
  * The notes of a list, the newest edit first, with the text that is on screen
@@ -65,12 +77,12 @@ function itemsOf(list: List | undefined, autosave: Autosave): NoteSummary[] {
   return [...items.values()].sort((a, b) => time(b) - time(a))
 }
 
-function without(list: List, id: string): List {
+function without(list: List, isGone: (note: NoteSummary) => boolean): List {
   return {
     ...list,
     pages: list.pages.map((page) => ({
       ...page,
-      items: page.items.filter((note) => note.id !== id),
+      items: page.items.filter((note) => !isGone(note)),
     })),
   }
 }
@@ -83,12 +95,12 @@ function withNote(list: List, note: NoteSummary): List {
   }
 }
 
-/** The lists of notes, and everything that changes them. */
-export function useNotes(autosave: Autosave) {
+/** The notes of a folder or of all folders, and everything that changes them. */
+export function useNotes(autosave: Autosave, folderId: string | null) {
   useAutosaveStatus(autosave)
   const client = useQueryClient()
-  const starred = useList(true)
-  const others = useList(false)
+  const starred = useInfiniteQuery(listOptions({ pinned: true, folderId }))
+  const others = useInfiniteQuery(listOptions({ pinned: false, folderId }))
 
   // People star few notes, and all of them are shown at the top.
   const { hasNextPage, isFetching, isError, fetchNextPage } = starred
@@ -109,23 +121,27 @@ export function useNotes(autosave: Autosave) {
   )
 
   /**
-   * Changes both lists here, without asking the API. An answer that is already on
-   * its way does not know this change and would undo it, so it is asked for again.
+   * Changes all lists here, also those of other folders, without asking the API. An
+   * answer that is already on its way does not know this change and would undo it,
+   * so it is asked for again.
    *
    * "reload" is for when notes left a list: every later note has moved up by one,
    * so the next page would skip one.
    */
   const changeLists = useCallback(
     (
-      change: (list: List, pinned: boolean) => List,
+      change: (list: List, filter: NoteFilter) => List,
       { reload = false } = {}
     ) => {
       const loading = client.isFetching({ queryKey: LISTS }) > 0
       void client.cancelQueries({ queryKey: LISTS })
-      for (const pinned of [true, false]) {
+      for (const { queryKey } of client
+        .getQueryCache()
+        .findAll({ queryKey: LISTS })) {
+        const filter = queryKey[1] as NoteFilter
         client.setQueryData<List>(
-          listKey(pinned),
-          (list) => list && change(list, pinned)
+          queryKey,
+          (list) => list && change(list, filter)
         )
       }
       if (loading || reload) {
@@ -137,9 +153,9 @@ export function useNotes(autosave: Autosave) {
 
   const putInList = useCallback(
     (note: NoteSummary, options?: { reload: boolean }) =>
-      changeLists((list, pinned) => {
-        const rest = without(list, note.id)
-        return pinned === note.pinned ? withNote(rest, note) : rest
+      changeLists((list, filter) => {
+        const rest = without(list, ({ id }) => id === note.id)
+        return belongsTo(note, filter) ? withNote(rest, note) : rest
       }, options),
     [changeLists]
   )
@@ -154,19 +170,25 @@ export function useNotes(autosave: Autosave) {
     (id: string) => {
       autosave.drop(id)
       client.setQueryData(noteKey(id), null)
-      changeLists((list) => without(list, id), { reload: true })
+      changeLists((list) => without(list, (note) => note.id === id), {
+        reload: true,
+      })
+      void reloadFolders(client)
     },
     [autosave, client, changeLists]
   )
 
   useEffect(
     () =>
-      autosave.onSaved((id, patch, savedAt) => {
+      autosave.onSaved((id, patch, { savedAt, folderId }) => {
         const note = cached(id)
         if (!note) return
-        const saved = { ...note, ...patch, updatedAt: savedAt }
+        const saved = { ...note, ...patch, updatedAt: savedAt, folderId }
         client.setQueryData(noteKey(id), saved)
-        putInList(summaryOf(saved))
+        // Another device can have moved it.
+        const reload = folderId !== note.folderId
+        putInList(summaryOf(saved), { reload })
+        if (reload) void reloadFolders(client)
       }),
     [autosave, cached, client, putInList]
   )
@@ -180,7 +202,10 @@ export function useNotes(autosave: Autosave) {
         const old = cached(id)
         // Never replaces what somebody is typing, or has just saved.
         if (old && autosave.textOf(id)) return old
-        if (old && note && time(old) >= time(note)) return old
+        if (old && note && time(old) >= time(note)) {
+          // Stars and moves do not change the time.
+          return { ...old, pinned: note.pinned, folderId: note.folderId }
+        }
         return note && { ...note, loaded: ++loads }
       },
       // useOpenNote below says when to load it again.
@@ -205,7 +230,8 @@ export function useNotes(autosave: Autosave) {
         loaded: ++loads,
       })
       putInList(summaryOf(note))
-      return note.id
+      void reloadFolders(client)
+      return note
     },
     [client, putInList]
   )
@@ -251,6 +277,79 @@ export function useNotes(autosave: Autosave) {
     [autosave, client, forget, putInList]
   )
 
+  /** Into no folder if "to" is null. Never touches the text. */
+  const move = useCallback(
+    async (id: string, to: string | null) => {
+      const summary = await moveNote(id, to)
+      client.setQueryData<LoadedNote | null>(
+        noteKey(id),
+        (note) => note && { ...note, folderId: summary.folderId }
+      )
+      putInList(summary, { reload: true })
+      void reloadFolders(client)
+    },
+    [client, putInList]
+  )
+
+  /** The IDs of those notes in these folders that were opened before. */
+  const openedIn = useCallback(
+    (folderIds: Set<string>) =>
+      client
+        .getQueriesData<LoadedNote | null>({ queryKey: NOTES })
+        .flatMap(([, note]) =>
+          note?.folderId && folderIds.has(note.folderId) ? [note.id] : []
+        ),
+    [client]
+  )
+
+  /** Saves what was typed in the notes of these folders. */
+  const flushFolders = useCallback(
+    async (folderIds: Set<string>, timeout: number) => {
+      await Promise.all(
+        openedIn(folderIds).map((id) => autosave.flush(id, timeout))
+      )
+    },
+    [autosave, openedIn]
+  )
+
+  /** For folders that are gone: takes their notes out of the lists. */
+  const forgetFolders = useCallback(
+    (folderIds: Set<string>) => {
+      for (const id of openedIn(folderIds)) {
+        // Typed in the last moment. Saving it finds out that the note is gone, and
+        // then the text is offered as a new note.
+        if (autosave.textOf(id)) void autosave.flush(id)
+        else {
+          autosave.drop(id)
+          client.removeQueries({ queryKey: noteKey(id) })
+        }
+      }
+      changeLists(
+        (list) =>
+          without(
+            list,
+            ({ folderId }) => folderId !== null && folderIds.has(folderId)
+          ),
+        { reload: true }
+      )
+    },
+    [autosave, changeLists, client, openedIn]
+  )
+
+  /** The first note of a list, or null if it has none. Loads the list if needed. */
+  const firstOf = useCallback(
+    async ({ view, folderId }: ListPlace) => {
+      for (const pinned of view === "starred" ? [true] : [true, false]) {
+        const options = listOptions({ pinned, folderId })
+        await client.infiniteQuery({ ...options, staleTime: "static" })
+        const [first] = itemsOf(client.getQueryData(options.queryKey), autosave)
+        if (first) return first.id
+      }
+      return null
+    },
+    [autosave, client]
+  )
+
   const remove = useCallback(
     async (id: string) => {
       await deleteNote(id)
@@ -285,8 +384,13 @@ export function useNotes(autosave: Autosave) {
     edit,
     restore,
     star,
+    move,
     remove,
     forget,
+    openedIn,
+    flushFolders,
+    forgetFolders,
+    firstOf,
   }
 }
 

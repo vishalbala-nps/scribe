@@ -1,4 +1,4 @@
-import { Loader2, Star, Trash2 } from "lucide-react"
+import { Folder, FolderInput, Loader2, Star, Trash2 } from "lucide-react"
 import { memo } from "react"
 import {
   ContextMenu,
@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/context-menu"
 import type { NoteSummary } from "@/lib/data/notes"
 import { shortTime } from "@/lib/note-dates"
+import { dragProps } from "@/lib/use-drag"
 import { cn } from "@/lib/utils"
 
 /**
@@ -21,23 +22,29 @@ export const NoteListItem = memo(function NoteListItem({
   note,
   active,
   busy,
+  folderName,
   onOpen,
   onStar,
+  onMove,
   onDelete,
 }: {
   note: NoteSummary
   active: boolean
-  /** It is being starred or deleted. */
+  /** It is being starred, moved or deleted. */
   busy: boolean
+  /** Its folder, where the list does not say it already. */
+  folderName?: string
   // These must stay the same functions, or "memo" has no effect.
   onOpen: (note: NoteSummary) => void
   onStar: (note: NoteSummary) => void
+  onMove: (note: NoteSummary) => void
   onDelete: (note: NoteSummary) => void
 }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <button
+          {...dragProps({ kind: "note", note })}
           onClick={() => onOpen(note)}
           disabled={busy}
           aria-current={active ? "true" : undefined}
@@ -63,6 +70,12 @@ export const NoteListItem = memo(function NoteListItem({
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {note.preview || "No additional text"}
           </p>
+          {folderName !== undefined && (
+            <p className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground/80">
+              <Folder className="size-2.5 shrink-0" />
+              <span className="truncate">{folderName}</span>
+            </p>
+          )}
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-48">
@@ -74,6 +87,10 @@ export const NoteListItem = memo(function NoteListItem({
             )}
           />
           {note.pinned ? "Unstar" : "Star"}
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => onMove(note)} className="gap-2">
+          <FolderInput className="size-4" />
+          Move to…
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem

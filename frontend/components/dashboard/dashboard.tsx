@@ -5,6 +5,11 @@ import { useCallback, useEffect, useState } from "react"
 import { toast, Toaster } from "sonner"
 import { DeleteNoteDialog } from "@/components/dashboard/delete-note-dialog"
 import { DraftRecovery } from "@/components/dashboard/draft-recovery"
+import {
+  FolderDialogs,
+  type FolderQuestion,
+} from "@/components/dashboard/folder-dialogs"
+import type { FolderAction } from "@/components/dashboard/folder-menu"
 import { FolderPanel } from "@/components/dashboard/folder-panel"
 import { NoteEditor } from "@/components/dashboard/note-editor"
 import { NoteList } from "@/components/dashboard/note-list"
@@ -16,17 +21,31 @@ import {
 import { UserMenu } from "@/components/dashboard/user-menu"
 import { TitleBar } from "@/components/titlebar"
 import { Button } from "@/components/ui/button"
+import { isMissing } from "@/lib/api"
 import type { Person } from "@/lib/auth"
 import type { NoteText } from "@/lib/autosave/drafts"
 import type { RecoveryItem } from "@/lib/autosave/recovery"
-import { isMissing, saveNote } from "@/lib/data/notes"
-import { useAddress, type View } from "@/lib/use-address"
+import type { Folder } from "@/lib/data/folders"
+import { saveNote } from "@/lib/data/notes"
+import { folderMessage } from "@/lib/folder-messages"
+import { idsWithin, pathTo } from "@/lib/folder-tree"
+import {
+  currentPlace,
+  isSameList,
+  type ListPlace,
+  useAddress,
+} from "@/lib/use-address"
 import { useAutosave } from "@/lib/use-autosave"
+import type { Dragged } from "@/lib/use-drag"
+import { useFolders } from "@/lib/use-folders"
+import { type NoteToMove, useMove } from "@/lib/use-move"
 import { useNotes } from "@/lib/use-notes"
 import { useNewNoteShortcut } from "@/lib/use-shortcut"
 
 /** Text that takes longer to save is offered as a draft in the next tab. */
 const LEAVING_TIMEOUT = 3000
+
+const ALL_NOTES: ListPlace = { view: "all", folderId: null }
 
 /** The width from which the list and the note fit next to each other. */
 const isWide = () => window.innerWidth >= 768
@@ -76,12 +95,17 @@ function WithNotes(props: Props) {
 
 function Panels({ person, onAutosave }: Props) {
   const autosave = useAutosave(person.id, saveNote)
-  const notes = useNotes(autosave)
-  const { view, noteId, goToPlace, backToList } = useAddress()
+  const { view, folderId, noteId, goToPlace, backToList } = useAddress()
+  const notes = useNotes(autosave, folderId)
+  const folders = useFolders(folderId)
+  const move = useMove(notes, folders, autosave)
   const [panelOpen, setPanelOpen] = useState(isWide)
   const [isCreating, setIsCreating] = useState(false)
-  /** The note that is being starred or deleted. */
+  /** The note that is being starred, moved or deleted. */
   const [busyId, setBusyId] = useState<string | null>(null)
+  /** The folder that is being deleted. */
+  const [busyFolderId, setBusyFolderId] = useState<string | null>(null)
+  const [question, setQuestion] = useState<FolderQuestion | null>(null)
   const [asking, setAsking] = useState<{ id: string; title: string } | null>(
     null
   )
@@ -112,51 +136,66 @@ function Panels({ person, onAutosave }: Props) {
     [autosave]
   )
 
-  function openView(next: View) {
-    const items =
-      next === "all" ? [...notes.starred, ...notes.others] : notes.starred
-    goToPlace({
-      view: next,
-      noteId: isWide() ? (items[0]?.id ?? null) : null,
-    })
-    if (!isWide()) setPanelOpen(false)
+  /** Next to the list there is room for a note, so its first one is opened. */
+  async function openFirst(list: ListPlace) {
+    if (!isWide()) return
+    // If the list cannot be loaded, it says so itself.
+    const first = await notes.firstOf(list).catch(() => null)
+    const now = currentPlace()
+    if (first !== null && isSameList(now, list) && now.noteId === null) {
+      goToPlace({ ...list, noteId: first }, { replace: true })
+    }
   }
 
+  function openList(list: ListPlace) {
+    goToPlace({ ...list, noteId: null })
+    if (!isWide()) setPanelOpen(false)
+    void openFirst(list)
+  }
+
+  const { create } = notes
   const createNote = useCallback(
-    async (text?: NoteText, folderId: string | null = null) => {
+    async (text?: NoteText, inFolder: string | null = null) => {
       try {
-        const id = await notes
-          .create({ ...text, folderId })
-          .catch((error: unknown) => {
-            // The folder was deleted meanwhile.
-            if (folderId === null || !isMissing(error)) throw error
-            return notes.create({ ...text, folderId: null })
-          })
+        const note = await create({ ...text, folderId: inFolder }).catch(
+          async (error: unknown) => {
+            if (inFolder === null || !isMissing(error)) throw error
+            const note = await create({ ...text, folderId: null })
+            toast.error(
+              "The folder does not exist any more. The note is in no folder."
+            )
+            return note
+          }
+        )
         // Before the note opens, because the editor only reads it at its start.
-        if (!text) setNewId(id)
+        if (!text) setNewId(note.id)
         // A new note has no star, so it would not be in that list.
-        goToPlace({ view: "all", noteId: id })
-        return id
+        const isHere = currentPlace().folderId === note.folderId
+        goToPlace({
+          view: "all",
+          folderId: isHere ? note.folderId : null,
+          noteId: note.id,
+        })
+        return note.id
       } catch {
         toast.error("Failed to create note")
         return null
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- "notes" itself is new each time
-    [notes.create, goToPlace]
+    [create, goToPlace]
   )
 
   const addNote = useCallback(async () => {
     if (isCreating) return
     setIsCreating(true)
-    await createNote()
+    await createNote(undefined, currentPlace().folderId)
     setIsCreating(false)
   }, [isCreating, createNote])
   useNewNoteShortcut(useCallback(() => void addNote(), [addNote]))
 
   const openNote = useCallback(
-    (note: { id: string }) => goToPlace({ view, noteId: note.id }),
-    [view, goToPlace]
+    (note: { id: string }) => goToPlace({ view, folderId, noteId: note.id }),
+    [view, folderId, goToPlace]
   )
 
   const { star: changeStar } = notes
@@ -185,10 +224,10 @@ function Panels({ person, onAutosave }: Props) {
     try {
       await notes.remove(id)
       // Not if another note was opened meanwhile.
-      const open = new URLSearchParams(window.location.search).get("note")
-      if (open === id) {
+      const now = currentPlace()
+      if (now.noteId === id) {
         goToPlace(
-          { view, noteId: isWide() ? (next?.id ?? null) : null },
+          { ...now, noteId: isWide() ? (next?.id ?? null) : null },
           { replace: true }
         )
       }
@@ -196,6 +235,67 @@ function Panels({ person, onAutosave }: Props) {
       toast.error("Failed to delete note")
     }
     setBusyId(null)
+  }
+
+  const askToMove = useCallback(
+    (note: NoteToMove) => setQuestion({ about: "move-note", note }),
+    []
+  )
+
+  async function drop(what: Dragged, to: string | null) {
+    if (what.kind === "note") setBusyId(what.note.id)
+    const message =
+      what.kind === "note"
+        ? await move.moveNote(what.note, to)
+        : await move.moveFolder(what.folder, to)
+    if (message) toast.error(message)
+    if (what.kind === "note") setBusyId(null)
+  }
+
+  function actOnFolder(action: FolderAction, folder: Folder) {
+    if (action === "new-note") {
+      goToPlace({ view: "all", folderId: folder.id, noteId: null })
+      if (!isWide()) setPanelOpen(false)
+      void addNote()
+    } else if (action === "new-folder") {
+      setQuestion({ about: action, parent: folder })
+    } else {
+      // The question says how many notes are in it.
+      if (action === "delete") folders.reload()
+      setQuestion({ about: action, folder })
+    }
+  }
+
+  async function removeFolder({ id }: Folder) {
+    setQuestion(null)
+    setBusyFolderId(id)
+    try {
+      // Otherwise, text typed just now would be offered again as a new note.
+      const inside = idsWithin(folders.list ?? [], id)
+      await notes.flushFolders(inside, LEAVING_TIMEOUT)
+      const gone = await folders.remove(id)
+      const now = currentPlace()
+      const listIsGone = now.folderId !== null && gone.has(now.folderId)
+      const noteIsGone =
+        now.noteId !== null && notes.openedIn(gone).includes(now.noteId)
+      const list = listIsGone ? ALL_NOTES : now
+      if (listIsGone || noteIsGone) {
+        goToPlace({ ...list, noteId: null }, { replace: true })
+      }
+      notes.forgetFolders(gone)
+      if (listIsGone || noteIsGone) void openFirst(list)
+    } catch (error) {
+      toast.error(folderMessage(error))
+    }
+    setBusyFolderId(null)
+  }
+
+  /** For example "All Notes › Work › Trips". */
+  function locationOf(id: string | null) {
+    if (!folders.list) return undefined
+    const path = pathTo(folders.list, id)
+    if (id !== null && path.length === 0) return "In a deleted folder"
+    return ["All Notes", ...path.map(({ name }) => name)].join(" › ")
   }
 
   function restoreDraft({ noteId, text, changed }: RecoveryItem) {
@@ -210,7 +310,9 @@ function Panels({ person, onAutosave }: Props) {
   const missing = autosave.missing().find((note) => note.id !== busyId)
   function forgetMissing(id: string) {
     notes.forget(id)
-    if (noteId === id) goToPlace({ view, noteId: null }, { replace: true })
+    if (noteId === id) {
+      goToPlace({ view, folderId, noteId: null }, { replace: true })
+    }
   }
 
   return (
@@ -234,20 +336,29 @@ function Panels({ person, onAutosave }: Props) {
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
         <FolderPanel
           open={panelOpen}
-          view={view}
-          onSelect={openView}
+          place={{ view, folderId }}
+          folders={folders}
+          busyId={busyFolderId}
+          onSelect={openList}
+          onNewFolder={() => setQuestion({ about: "new-folder", parent: null })}
+          onAction={actOnFolder}
+          onDrop={(what, to) => void drop(what, to)}
           onClose={() => setPanelOpen(false)}
         />
         <NoteList
           notes={notes}
-          view={view}
+          folders={folders}
+          place={{ view, folderId }}
           openId={noteId}
           busyId={busyId}
           isCreating={isCreating}
           onCreate={() => void addNote()}
           onOpen={openNote}
           onStar={star}
+          onMove={askToMove}
           onDelete={setAsking}
+          onOpenList={openList}
+          onFolderAction={actOnFolder}
         />
         <NoteEditor
           noteId={noteId}
@@ -257,6 +368,7 @@ function Panels({ person, onAutosave }: Props) {
           isNew={noteId !== null && noteId === newId}
           onBack={backToList}
           onStar={star}
+          onMove={askToMove}
           onDelete={setAsking}
         />
       </main>
@@ -266,6 +378,7 @@ function Panels({ person, onAutosave }: Props) {
         <DraftRecovery
           autosave={autosave}
           load={notes.load}
+          locationOf={locationOf}
           onRestore={restoreDraft}
           onSaveAsNew={async ({ text, folder }) =>
             (await createNote(text, folder)) !== null
@@ -277,6 +390,7 @@ function Panels({ person, onAutosave }: Props) {
           key={missing.id}
           kind="new"
           text={missing.text}
+          location={locationOf(missing.folder)}
           onKeep={async () => {
             const id = await createNote(missing.text, missing.folder)
             if (id !== null) notes.forget(missing.id)
@@ -289,6 +403,15 @@ function Panels({ person, onAutosave }: Props) {
           title={asking.title}
           onDelete={() => void remove(asking.id)}
           onCancel={() => setAsking(null)}
+        />
+      )}
+      {question && (
+        <FolderDialogs
+          question={question}
+          folders={folders}
+          move={move}
+          onDelete={(folder) => void removeFolder(folder)}
+          onClose={() => setQuestion(null)}
         />
       )}
       <Toaster

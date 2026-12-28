@@ -1,5 +1,5 @@
 /** Notes in the API. No other file asks the API for notes. */
-import { api, ApiError, send } from "@/lib/api"
+import { api, isMissing, problemOf, required, send } from "@/lib/api"
 import type { components } from "@/lib/api/schema"
 import type { NotePatch, SaveResult } from "@/lib/autosave/autosave"
 
@@ -20,16 +20,6 @@ const KEEPALIVE_LIMIT = 60_000
 
 const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i
 
-/** For requests that always have an answer with something in it. */
-function required<T>(answer: T | undefined): T {
-  if (answer === undefined) throw new ApiError("unknown")
-  return answer
-}
-
-/** Whether the API said that this note does not exist (any more). */
-export const isMissing = (error: unknown) =>
-  error instanceof ApiError && error.problem === "not-found"
-
 export const previewOf = (content: string) => content.slice(0, PREVIEW_LENGTH)
 
 export const summaryOf = (note: Note): NoteSummary => ({
@@ -42,12 +32,23 @@ export const summaryOf = (note: Note): NoteSummary => ({
   updatedAt: note.updatedAt,
 })
 
+/** Which notes a list has. Without a folder, those of all folders. */
+export interface NoteFilter {
+  pinned: boolean
+  folderId: string | null
+}
+
 /** The newest edit first. The first page is 0. */
 export async function listNotes(
-  { pinned, page }: { pinned: boolean; page: number },
+  { pinned, folderId, page }: NoteFilter & { page: number },
   signal?: AbortSignal
 ): Promise<NotePage> {
-  const query = { pinned, page, limit: PAGE_SIZE }
+  const query = {
+    pinned,
+    page,
+    limit: PAGE_SIZE,
+    ...(folderId !== null && { folderId }),
+  }
   return required(
     await send(api.GET("/api/v1/notes", { params: { query }, signal }))
   )
@@ -90,6 +91,21 @@ export async function setPinned(
   )
 }
 
+/** Takes the note out of its folder if "folderId" is null. */
+export async function moveNote(
+  id: string,
+  folderId: string | null
+): Promise<NoteSummary> {
+  return required(
+    await send(
+      api.PUT("/api/v1/notes/{id}/folder", {
+        params: { path: { id } },
+        body: { folderId },
+      })
+    )
+  )
+}
+
 export async function deleteNote(id: string): Promise<void> {
   try {
     await send(api.DELETE("/api/v1/notes/{id}", { params: { path: { id } } }))
@@ -123,7 +139,7 @@ export async function saveNote(
         return save(false)
       throw error
     })
-    return { savedAt: note.updatedAt }
+    return { savedAt: note.updatedAt, folderId: note.folderId }
   } catch (error) {
     switch (problemOf(error)) {
       case "not-found":
@@ -137,6 +153,3 @@ export async function saveNote(
     }
   }
 }
-
-const problemOf = (error: unknown) =>
-  error instanceof ApiError ? error.problem : "unknown"

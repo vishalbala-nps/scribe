@@ -3,18 +3,39 @@ import { useCallback, useSyncExternalStore } from "react"
 /** Which notes the list shows. */
 export type View = "all" | "starred"
 
-export interface Place {
+/** One of the lists. */
+export interface ListPlace {
   view: View
+  /** Shows only the notes in this folder. Always null for starred notes. */
+  folderId: string | null
+}
+
+export interface Place extends ListPlace {
   /** The open note, or null for only the list. */
   noteId: string | null
 }
 
-const addressOf = ({ view, noteId }: Place) => {
+const addressOf = ({ view, folderId, noteId }: Place) => {
   const query = new URLSearchParams()
   if (view === "starred") query.set("view", view)
+  else if (folderId !== null) query.set("folder", folderId)
   if (noteId !== null) query.set("note", noteId)
   return query.size > 0 ? `/dashboard?${query}` : "/dashboard"
 }
+
+function placeOf(search: string): Place {
+  const query = new URLSearchParams(search)
+  const noteId = query.get("note")
+  return query.get("view") === "starred"
+    ? { view: "starred", folderId: null, noteId }
+    : { view: "all", folderId: query.get("folder"), noteId }
+}
+
+/** The place right now, for something that began in an earlier one. */
+export const currentPlace = () => placeOf(window.location.search)
+
+export const isSameList = (a: ListPlace, b: ListPlace) =>
+  a.view === b.view && a.folderId === b.folderId
 
 const listeners = new Set<() => void>()
 
@@ -35,7 +56,7 @@ function change(how: "push" | "replace", address: string, state?: object) {
 }
 
 /**
- * Keeps the open note in the address, so that a reload and the back button of
+ * Keeps the open folder and note in the address, so that a reload and the back button of
  * the browser work. Changing it asks no server.
  *
  * Next.js's useSearchParams would show the change a moment later. Until then,
@@ -47,9 +68,7 @@ export function useAddress() {
     () => window.location.search,
     () => ""
   )
-  const query = new URLSearchParams(search)
-  const view: View = query.get("view") === "starred" ? "starred" : "all"
-  const noteId = query.get("note")
+  const { view, folderId, noteId } = placeOf(search)
 
   /** "replace" leaves the place before out of the history. */
   const goToPlace = useCallback((place: Place, { replace = false } = {}) => {
@@ -58,7 +77,7 @@ export function useAddress() {
     if (address === pathname + search) return
     if (replace) change("replace", address)
     else {
-      const fromList = !new URLSearchParams(search).has("note")
+      const fromList = placeOf(search).noteId === null
       change("push", address, { fromList })
     }
   }, [])
@@ -67,8 +86,8 @@ export function useAddress() {
   const backToList = useCallback(() => {
     // The browser's own back button then does not lead to the list twice.
     if (window.history.state?.fromList) window.history.back()
-    else change("replace", addressOf({ view, noteId: null }))
-  }, [view])
+    else change("replace", addressOf({ view, folderId, noteId: null }))
+  }, [view, folderId])
 
-  return { view, noteId, goToPlace, backToList }
+  return { view, folderId, noteId, goToPlace, backToList }
 }

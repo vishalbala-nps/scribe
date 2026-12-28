@@ -6,7 +6,7 @@
 import createClient from "openapi-fetch"
 import { currentPerson, getToken, signOut } from "@/lib/auth"
 import { setting } from "@/lib/settings"
-import { ApiError, toProblem } from "./errors"
+import { ApiError, type ApiProblem, toProblem } from "./errors"
 import type { components, paths } from "./schema"
 
 export { ApiError } from "./errors"
@@ -62,6 +62,18 @@ export async function send<T>(
   if (problem === "unauthorized") await signOut().catch(() => {})
   throw new ApiError(problem)
 }
+
+/** For requests that always have an answer with something in it. */
+export function required<T>(answer: T | undefined): T {
+  if (answer === undefined) throw new ApiError("unknown")
+  return answer
+}
+
+export const problemOf = (error: unknown): ApiProblem =>
+  error instanceof ApiError ? error.problem : "unknown"
+
+/** Whether the API said that this does not exist (any more). */
+export const isMissing = (error: unknown) => problemOf(error) === "not-found"
 
 /** Shows that the API accepts this person. Their first request creates the user. */
 export async function checkAccess(): Promise<void> {

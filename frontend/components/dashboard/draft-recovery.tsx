@@ -9,12 +9,15 @@ import type { Note } from "@/lib/data/notes"
 export function DraftRecovery({
   autosave,
   load,
+  locationOf,
   onRestore,
   onSaveAsNew,
 }: {
   autosave: Autosave
   /** Gives the full note, or null if it no longer exists. */
   load: (id: string) => Promise<Note | null>
+  /** Says where a folder is, for people. */
+  locationOf: (folderId: string | null) => string | undefined
   onRestore: (item: RecoveryItem) => void
   /** Gives false if the note could not be created. */
   onSaveAsNew: (item: RecoveryItem) => Promise<boolean>
@@ -67,6 +70,7 @@ export function DraftRecovery({
       key={item.key}
       kind={item.kind}
       text={item.text}
+      location={locationOf(item.folder)}
       position={
         offer.length > 1 ? `${index + 1} of ${offer.length}` : undefined
       }

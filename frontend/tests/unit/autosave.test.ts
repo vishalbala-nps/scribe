@@ -7,7 +7,7 @@ import {
 } from "@/lib/autosave/autosave"
 import { DraftStore } from "@/lib/autosave/drafts"
 
-const SAVED = { savedAt: "2026-01-02T00:00:00Z" }
+const SAVED = { savedAt: "2026-01-02T00:00:00Z", folderId: null }
 
 /** A save function whose answers the test decides, one call at a time. */
 function setup() {
@@ -219,11 +219,7 @@ describe("what others can see", () => {
     await wait(2000)
     type("n1", { title: "ab" })
     await calls[0].finish(SAVED)
-    expect(saved).toHaveBeenCalledExactlyOnceWith(
-      "n1",
-      { title: "a" },
-      SAVED.savedAt
-    )
+    expect(saved).toHaveBeenCalledExactlyOnceWith("n1", { title: "a" }, SAVED)
   })
 })
 

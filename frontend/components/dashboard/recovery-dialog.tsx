@@ -1,3 +1,4 @@
+import { Folder } from "lucide-react"
 import { useState } from "react"
 import {
   AlertDialog,
@@ -31,12 +32,15 @@ const WORDING: Record<RecoveryKind, { explanation: string; keep: string }> = {
 export function RecoveryDialog({
   kind,
   text,
+  location,
   position,
   onKeep,
   onDiscard,
 }: {
   kind: RecoveryKind
   text: NoteText
+  /** Where the note is, for example "All Notes › Work". */
+  location?: string
   /** For example "1 of 3", when there is more than one. */
   position?: string
   onKeep: () => Promise<void>
@@ -59,6 +63,12 @@ export function RecoveryDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>{explanation}</AlertDialogDescription>
         </AlertDialogHeader>
+        {location && (
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <Folder className="size-3.5 shrink-0" />
+            <span className="min-w-0 break-words">{location}</span>
+          </p>
+        )}
         <div className="max-h-48 min-w-0 overflow-y-auto rounded-md border border-border p-3 text-sm">
           <p className="font-medium break-words">{text.title || "No Title"}</p>
           <p className="mt-1 break-words whitespace-pre-wrap text-muted-foreground">

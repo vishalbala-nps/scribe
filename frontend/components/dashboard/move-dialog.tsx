@@ -1,0 +1,115 @@
+import { Folder } from "lucide-react"
+import { useState } from "react"
+import { FolderTree } from "@/components/dashboard/folder-tree"
+import { FormError } from "@/components/form-error"
+import { SubmitButton } from "@/components/submit-button"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { pathTo } from "@/lib/folder-tree"
+import { useAction } from "@/lib/use-action"
+import type { Folders } from "@/lib/use-folders"
+import { cn } from "@/lib/utils"
+
+/** Asks for the folder that a note or a folder is moved into. */
+export function MoveDialog({
+  title,
+  name,
+  none,
+  from,
+  folders,
+  onMove,
+  onClose,
+}: {
+  title: string
+  /** What is moved. */
+  name: string
+  /** What it is called to be in no folder. */
+  none: string
+  /** The folder that it is in now. */
+  from: string | null
+  folders: Folders
+  /** Gives a message if it did not work. */
+  onMove: (to: string | null) => Promise<string | null>
+  onClose: () => void
+}) {
+  const [chosenId, setChosenId] = useState(from)
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(
+    () => new Set(pathTo(folders.list ?? [], from).map(({ id }) => id))
+  )
+  const { busy, error, setError, run } = useAction()
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription className="line-clamp-3 break-words">
+            Choose where “{name}” should go.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="min-w-0 space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void run(async () => {
+              const message = chosenId === from ? null : await onMove(chosenId)
+              if (message) setError(message)
+              else onClose()
+            })
+          }}
+        >
+          <div className="max-h-64 overflow-y-auto">
+            <button
+              type="button"
+              aria-current={chosenId === null ? "true" : undefined}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                chosenId === null
+                  ? "bg-primary/10 font-medium text-primary"
+                  : "hover:bg-muted/60"
+              )}
+              onClick={() => setChosenId(null)}
+            >
+              <Folder className="size-4 shrink-0" />
+              {none}
+            </button>
+            <FolderTree
+              nodes={folders.tree}
+              selectedId={chosenId}
+              unfolded={unfolded}
+              onToggle={(id) =>
+                setUnfolded((before) => {
+                  const after = new Set(before)
+                  if (!after.delete(id)) after.add(id)
+                  return after
+                })
+              }
+              onSelect={setChosenId}
+            />
+          </div>
+          {folders.hasFailed && (
+            <div className="flex items-center justify-between gap-2">
+              <FormError>Your folders could not be loaded.</FormError>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={folders.tryAgain}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
+          <FormError>{error}</FormError>
+          <SubmitButton busy={busy}>Move</SubmitButton>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

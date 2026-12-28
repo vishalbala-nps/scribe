@@ -1,10 +1,18 @@
-import { ChevronLeft, FileText, Loader2, Star, Trash2 } from "lucide-react"
+import {
+  ChevronLeft,
+  FileText,
+  FolderInput,
+  Loader2,
+  Star,
+  Trash2,
+} from "lucide-react"
 import dynamic from "next/dynamic"
 import type { ReactNode } from "react"
 import { SaveStatus } from "@/components/dashboard/save-status"
 import { Loading } from "@/components/loading"
 import { Button } from "@/components/ui/button"
 import type { Autosave, NotePatch } from "@/lib/autosave/autosave"
+import type { NoteToMove } from "@/lib/use-move"
 import { longTime } from "@/lib/note-dates"
 import { type Notes, useOpenNote } from "@/lib/use-notes"
 import { cn } from "@/lib/utils"
@@ -24,17 +32,19 @@ export function NoteEditor({
   isNew,
   onBack,
   onStar,
+  onMove,
   onDelete,
 }: {
   noteId: string | null
   notes: Notes
   autosave: Autosave
-  /** The note is being starred or deleted. */
+  /** The note is being starred, moved or deleted. */
   busy: boolean
   /** Just created, so its title is typed next. */
   isNew: boolean
   onBack: () => void
   onStar: (note: { id: string; pinned: boolean }) => void
+  onMove: (note: NoteToMove) => void
   onDelete: (note: { id: string; title: string }) => void
 }) {
   const {
@@ -117,6 +127,16 @@ export function NoteEditor({
                 className={cn("size-4", note.pinned && "fill-yellow-500")}
               />
             )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Move note"
+            title="Move to…"
+            onClick={() => onMove({ ...note, title: text.title })}
+            disabled={busy}
+          >
+            <FolderInput className="size-4" />
           </Button>
           <Button
             variant="ghost"

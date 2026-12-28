@@ -1,11 +1,19 @@
 import { Loader2, Plus, Star } from "lucide-react"
-import { type ReactNode, useEffect, useRef } from "react"
+import { Fragment, type ReactNode, useEffect, useRef } from "react"
+import {
+  type FolderAction,
+  FolderMenuButton,
+} from "@/components/dashboard/folder-menu"
 import { NoteListItem } from "@/components/dashboard/note-list-item"
 import { Loading } from "@/components/loading"
 import { Button } from "@/components/ui/button"
+import type { Folder } from "@/lib/data/folders"
 import type { NoteSummary } from "@/lib/data/notes"
+import { pathTo } from "@/lib/folder-tree"
+import { FOLDER_GONE } from "@/lib/folder-messages"
 import { groupByDate } from "@/lib/note-dates"
-import type { View } from "@/lib/use-address"
+import type { ListPlace } from "@/lib/use-address"
+import type { Folders } from "@/lib/use-folders"
 import type { Notes } from "@/lib/use-notes"
 import { newNoteKeys } from "@/lib/use-shortcut"
 import { cn } from "@/lib/utils"
@@ -13,27 +21,40 @@ import { cn } from "@/lib/utils"
 /** The list in the middle. On phones, it takes turns with the open note. */
 export function NoteList({
   notes,
-  view,
+  folders,
+  place,
   openId,
   busyId,
   isCreating,
   onCreate,
   onOpen,
   onStar,
+  onMove,
   onDelete,
+  onOpenList,
+  onFolderAction,
 }: {
   notes: Notes
-  view: View
+  folders: Folders
+  place: ListPlace
   openId: string | null
   busyId: string | null
   isCreating: boolean
   onCreate: () => void
   onOpen: (note: NoteSummary) => void
   onStar: (note: NoteSummary) => void
+  onMove: (note: NoteSummary) => void
   onDelete: (note: NoteSummary) => void
+  onOpenList: (place: ListPlace) => void
+  onFolderAction: (action: FolderAction, folder: Folder) => void
 }) {
+  const { view, folderId } = place
   const others = view === "all" ? notes.others : []
   const hasMore = view === "all" && notes.hasMore
+  const path = pathTo(folders.list ?? [], folderId)
+  const folder = path.at(-1)
+  // Also if it belongs to somebody else. The API does not tell the difference.
+  const isUnknown = folderId !== null && !!folders.list && !folder
   const count = notes.starred.length + others.length
 
   const group = (label: ReactNode, items: NoteSummary[]) => (
@@ -47,8 +68,12 @@ export function NoteList({
           note={note}
           active={note.id === openId}
           busy={note.id === busyId}
+          folderName={
+            folderId === null ? folders.nameOf(note.folderId) : undefined
+          }
           onOpen={onOpen}
           onStar={onStar}
+          onMove={onMove}
           onDelete={onDelete}
         />
       ))}
@@ -64,27 +89,76 @@ export function NoteList({
       )}
     >
       <div className="flex items-center justify-between border-b border-border px-4 pt-4 pb-3">
-        <h1 className="truncate text-base font-semibold">
-          {view === "all" ? "All Notes" : "Starred"}
-        </h1>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-muted-foreground hover:text-foreground"
-          onClick={onCreate}
-          disabled={isCreating}
-          aria-label="New Note"
-          title={`New Note (${newNoteKeys()})`}
-        >
-          {isCreating ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Plus className="size-4" />
+        <div className="min-w-0">
+          {folder && (
+            // On wide screens, the panel next to it shows the same.
+            <nav
+              aria-label="Where this folder is"
+              className="mb-0.5 flex min-w-0 items-center gap-0.5 text-xs text-muted-foreground md:hidden"
+            >
+              {[{ id: null, name: "All Notes" }, ...path.slice(0, -1)].map(
+                ({ id, name }) => (
+                  <Fragment key={id}>
+                    {id !== null && <span aria-hidden>›</span>}
+                    <button
+                      className="truncate hover:text-foreground"
+                      onClick={() => onOpenList({ view: "all", folderId: id })}
+                    >
+                      {name}
+                    </button>
+                  </Fragment>
+                )
+              )}
+            </nav>
           )}
-        </Button>
+          <h1 className="truncate text-base font-semibold">
+            {view === "starred"
+              ? "Starred"
+              : folderId === null
+                ? "All Notes"
+                : (folder?.name ?? "Folder")}
+          </h1>
+        </div>
+        {!isUnknown && (
+          <div className="flex shrink-0 items-center">
+            {folder && (
+              <FolderMenuButton
+                onAction={(action) => onFolderAction(action, folder)}
+              />
+            )}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground"
+              onClick={onCreate}
+              disabled={isCreating}
+              aria-label="New Note"
+              title={`New Note (${newNoteKeys()})`}
+            >
+              {isCreating ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Plus className="size-4" />
+              )}
+            </Button>
+          </div>
+        )}
       </div>
 
-      {notes.hasFailed ? (
+      {isUnknown ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center">
+          <p role="alert" className="text-sm">
+            {FOLDER_GONE}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenList({ view: "all", folderId: null })}
+          >
+            All Notes
+          </Button>
+        </div>
+      ) : notes.hasFailed ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center">
           <div role="alert">
             <p className="text-sm font-medium">
@@ -105,7 +179,11 @@ export function NoteList({
           <div className="flex-1 overflow-y-auto">
             {count === 0 && !hasMore && (
               <p className="px-4 py-8 text-center text-xs text-muted-foreground">
-                {view === "all" ? "No notes yet" : "No starred notes yet"}
+                {view === "starred"
+                  ? "No starred notes yet"
+                  : folderId === null
+                    ? "No notes yet"
+                    : "No notes in this folder yet"}
               </p>
             )}
             {notes.starred.length > 0 &&

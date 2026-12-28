@@ -2,6 +2,9 @@ export type ApiProblem =
   | "not-found"
   | "conflict"
   | "too-long"
+  | "folder-cycle"
+  | "name-required"
+  | "name-too-long"
   | "offline"
   | "unauthorized"
   | "email-not-confirmed"
@@ -22,5 +25,8 @@ export function toProblem(status: number, code?: string): ApiProblem {
   if (status === 409) return "conflict"
   if (code === "title_too_long" || code === "content_too_long")
     return "too-long"
+  if (code === "folder_cycle") return "folder-cycle"
+  if (code === "name_required") return "name-required"
+  if (code === "name_too_long") return "name-too-long"
   return "unknown"
 }
