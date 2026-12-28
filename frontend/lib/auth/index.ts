@@ -83,6 +83,9 @@ export function onPersonChange(callback: Listener): () => void {
   }
 }
 
+/** The most characters of a name. Only Scribe's own fields check it. */
+export const MAX_NAME_LENGTH = 100
+
 /** Without a name, people see their email, or the name from Google. */
 export function changeName(name: string): Promise<void> {
   return orAuthError(async () => {
@@ -116,10 +119,16 @@ export function signIn(email: string, password: string): Promise<void> {
 }
 
 /** Creates the account. Gives false if the email to confirm it was not sent. */
-export function signUp(email: string, password: string): Promise<boolean> {
+export function signUp(
+  email: string,
+  password: string,
+  name: string
+): Promise<boolean> {
   return orAuthError(async () => {
     await createUserWithEmailAndPassword(firebaseAuth(), email, password)
-    // The account exists from here on, so this is no reason to fail.
+    // The account exists from here on, so nothing below is a reason to fail. The
+    // name can also be added in the settings.
+    await changeName(name).catch(() => {})
     return sendConfirmation().then(
       () => true,
       () => false

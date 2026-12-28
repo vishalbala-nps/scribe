@@ -87,6 +87,7 @@ export async function signUp(
   await form.getByLabel("Email").fill(email)
   await form.getByLabel("Password", { exact: true }).fill(password)
   await form.getByLabel("Confirm password").fill(again)
+  await form.getByLabel("Name").fill("Ada Lovelace")
   await form.getByRole("button", { name: "Create account" }).click()
 }
 

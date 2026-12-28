@@ -6,7 +6,7 @@ import { FormField } from "@/components/form-field"
 import { GoogleButton } from "@/components/google-button"
 import { PasswordField } from "@/components/password-field"
 import { SubmitButton } from "@/components/submit-button"
-import { AuthError, signUp } from "@/lib/auth"
+import { AuthError, MAX_NAME_LENGTH, signUp } from "@/lib/auth"
 import { goTo } from "@/lib/go-to"
 import { passwordProblem } from "@/lib/password"
 import { useSignIn } from "@/lib/use-sign-in"
@@ -37,12 +37,17 @@ function SignUpForm({ onSignIn }: { onSignIn: () => void }) {
   const [password, setPassword] = useState("")
   const [confirm, setConfirm] = useState("")
   // Whoever types a password has chosen to use an email address. The second
-  // password then takes the place of the other choices.
+  // password and the name then take the place of the other choices. Google knows
+  // the name already.
   const withEmail = password !== ""
   const { busy, error, submit, google } = useSignIn(async (form) => {
     const problem = passwordProblem(password, confirm)
     if (problem) throw new AuthError(problem)
-    const sent = await signUp(String(form.get("email")), password)
+    const sent = await signUp(
+      String(form.get("email")),
+      password,
+      String(form.get("name"))
+    )
     // The dashboard asks to confirm the email first.
     await goTo(sent ? "/dashboard" : "/dashboard?unsent")
   })
@@ -68,7 +73,7 @@ function SignUpForm({ onSignIn }: { onSignIn: () => void }) {
             }}
           />
           <Collapse open={withEmail}>
-            <div className="pt-3 pb-1">
+            <div className="space-y-3 pt-3 pb-1">
               <FormField
                 label="Confirm password"
                 name="confirm"
@@ -77,6 +82,13 @@ function SignUpForm({ onSignIn }: { onSignIn: () => void }) {
                 placeholder="••••••••"
                 value={confirm}
                 onChange={(event) => setConfirm(event.target.value)}
+              />
+              <FormField
+                label="Name"
+                name="name"
+                autoComplete="name"
+                placeholder="Your name"
+                maxLength={MAX_NAME_LENGTH}
               />
             </div>
           </Collapse>

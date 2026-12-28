@@ -218,6 +218,28 @@ test.describe("creating an account", () => {
     })
   }
 
+  test("the name is shown once the email is confirmed", async ({ page }) => {
+    const email = newEmail()
+    await signUp(page, email)
+    await expect(page.getByText("We sent a link to")).toBeVisible()
+    await page.goto((await linksFor(email))[0])
+    await page.getByRole("button", { name: "Confirm my email" }).click()
+    await page.getByRole("link", { name: "Continue to Scribe" }).click()
+    await expect(
+      page.getByRole("banner").getByRole("button", { name: "Ada Lovelace" })
+    ).toBeVisible()
+  })
+
+  test("if only the name is not saved, the account can still be used", async ({
+    page,
+  }) => {
+    const email = newEmail()
+    await page.route("**/accounts:update*", (route) => route.abort())
+    await signUp(page, email)
+    await expect(page.getByText("We sent a link to")).toBeVisible()
+    expect(await linksFor(email)).toHaveLength(1)
+  })
+
   test("an email that is taken is an error", async ({ page }) => {
     const { email } = await createPerson()
     await signUp(page, email)

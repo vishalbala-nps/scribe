@@ -27,6 +27,7 @@ const forms = [
       Email: "ada@example.test",
       Password: "correct-horse",
       "Confirm password": "correct-horse",
+      Name: "Ada Lovelace",
     },
     buttons: ["Create account"],
   },
@@ -164,15 +165,19 @@ test.describe("creating an account", () => {
     return {
       password: form.getByLabel("Password", { exact: true }),
       confirm: form.getByRole("textbox", { name: "Confirm password" }),
+      name: form.getByRole("textbox", { name: "Name" }),
       google: form.getByRole("button", { name: "Continue with Google" }),
       signIn: form.getByRole("button", { name: "Sign in" }),
     }
   }
 
-  test("the second password replaces Google and Sign in", async ({ page }) => {
+  test("the second password and the name replace Google and Sign in", async ({
+    page,
+  }) => {
     await open(page, "Get started")
-    const { password, confirm, google, signIn } = parts(page)
+    const { password, confirm, name, google, signIn } = parts(page)
     await expect(confirm).toBeHidden()
+    await expect(name).toBeHidden()
     await expect(google).toBeVisible()
     await expect(signIn).toBeVisible()
 
@@ -183,6 +188,7 @@ test.describe("creating an account", () => {
     const before = await password.boundingBox()
     await password.pressSequentially("correct-horse")
     await expect(confirm).toBeVisible()
+    await expect(name).toBeVisible()
     await expect(google).toBeHidden()
     await expect(signIn).toBeHidden()
     await expect(password).toBeFocused()
@@ -192,6 +198,7 @@ test.describe("creating an account", () => {
     await confirm.fill("correct")
     await password.fill("")
     await expect(confirm).toBeHidden()
+    await expect(name).toBeHidden()
     await expect(google).toBeVisible()
     await expect(signIn).toBeVisible()
 
@@ -201,7 +208,7 @@ test.describe("creating an account", () => {
 
   test("the Tab key skips what is hidden", async ({ page }) => {
     await open(page, "Get started")
-    const { password, confirm } = parts(page)
+    const { password, confirm, name } = parts(page)
     const show = page.getByRole("button", { name: "Show password" })
     const create = page.getByRole("button", { name: "Create account" })
     await password.focus()
@@ -211,12 +218,38 @@ test.describe("creating an account", () => {
     }
     await password.fill("correct-horse")
     await expect(confirm).toBeVisible()
-    for (const next of [show, confirm, create]) {
+    for (const next of [show, confirm, name, create]) {
       await page.keyboard.press("Tab")
       await expect(next).toBeFocused()
     }
     await page.keyboard.press("Tab")
     await expect(page.getByRole("button", { name: "Close" })).toBeFocused()
+  })
+
+  test("with all fields, it fits on a small phone", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 })
+    await open(page, "Get started")
+    await parts(page).password.fill("correct-horse")
+    await expect(parts(page).google).toBeHidden()
+    // Until everything has moved to its place.
+    await expect(async () => {
+      const box = (await dialog(page, SIGN_UP).boundingBox())!
+      expect(box.y).toBeGreaterThanOrEqual(0)
+      expect(box.y + box.height).toBeLessThanOrEqual(640)
+      await expect(parts(page).name).toBeInViewport({ ratio: 1, timeout: 100 })
+    }).toPass()
+  })
+
+  test("a name is needed", async ({ page }) => {
+    await open(page, "Get started")
+    const { password, confirm, name } = parts(page)
+    await dialog(page, SIGN_UP).getByLabel("Email").fill("ada@example.test")
+    await password.fill("correct-horse")
+    await confirm.fill("correct-horse")
+    await page.getByRole("button", { name: "Create account" }).click()
+    // The browser itself asks for it.
+    await expect(name).toBeFocused()
+    await expect(page).toHaveURL("/")
   })
 
   test("closing the dialog forgets what was typed", async ({ page }) => {

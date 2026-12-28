@@ -26,10 +26,10 @@ export default function PrivacyPage() {
             <p className="text-sm leading-relaxed text-muted-foreground">
               When you sign in with Google, we collect your name, email address
               and the address of your profile picture from your Google account.
-              When you register with an email, we collect that email, and your
-              name if you add one. We store the notes and folders you create. We
-              do not collect analytics, tracking data, or any information beyond
-              what is necessary to provide the service.
+              When you register with an email, we collect that email and your
+              name. We store the notes and folders you create. We do not collect
+              analytics, tracking data, or any information beyond what is
+              necessary to provide the service.
             </p>
           </section>
 

@@ -5,10 +5,8 @@ import { PersonPicture } from "@/components/dashboard/person-picture"
 import { FormError } from "@/components/form-error"
 import { FormField } from "@/components/form-field"
 import { Button } from "@/components/ui/button"
-import { changeName, type Person } from "@/lib/auth"
+import { changeName, MAX_NAME_LENGTH, type Person } from "@/lib/auth"
 import { useAction } from "@/lib/use-action"
-
-const MAX_NAME_LENGTH = 100
 
 /** Who is signed in, and what Scribe calls them. */
 export function ProfileForm({ person }: { person: Person }) {
