@@ -63,6 +63,7 @@ export function FolderDialogs({
           name={folder.name}
           none="Top level"
           from={folder.parentId}
+          moving={folder.id}
           folders={folders}
           onMove={(to) => moveFolder(folder, to)}
           onClose={onClose}

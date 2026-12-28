@@ -1,4 +1,4 @@
-import { Folder, FolderPlus, Loader2, Star } from "lucide-react"
+import { FolderPlus, Loader2, NotebookText, Star } from "lucide-react"
 import { useEffect } from "react"
 import {
   type FolderAction,
@@ -14,6 +14,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import type { Folder as FolderType } from "@/lib/data/folders"
+import { idsWithin } from "@/lib/folder-tree"
 import type { ListPlace } from "@/lib/use-address"
 import { type Dragged, dragProps, useDropTargets } from "@/lib/use-drag"
 import type { Folders } from "@/lib/use-folders"
@@ -26,8 +27,8 @@ const viewClass = (isOpen: boolean) =>
   cn(
     "flex w-full items-center rounded-lg text-sm transition-colors",
     isOpen
-      ? "bg-primary/10 font-semibold text-primary"
-      : "font-medium hover:bg-muted/60"
+      ? "bg-selected font-semibold text-selected-foreground"
+      : "font-medium hover:bg-muted"
   )
 const targetClass = (isTarget: boolean) =>
   cn("rounded-lg", isTarget && "ring-2 ring-primary/60 ring-inset")
@@ -59,7 +60,14 @@ export function FolderPanel({
   onDrop: (what: Dragged, folderId: string | null) => void
   onClose: () => void
 }) {
-  const { over, dropProps } = useDropTargets(onDrop)
+  const { over, dropProps } = useDropTargets(
+    onDrop,
+    // Not a folder into itself or its own subfolder.
+    (what, to) =>
+      what.kind === "note" ||
+      to === null ||
+      !idsWithin(folders.list ?? [], what.folder.id).has(to)
+  )
   const { unfolded, toggle } = folders
 
   const waitingId = over && !unfolded.has(over) ? over : null
@@ -102,19 +110,9 @@ export function FolderPanel({
                   className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left"
                   onClick={() => onSelect({ view: "all", folderId: null })}
                 >
-                  <Folder className="size-4 shrink-0" />
+                  <NotebookText className="size-4 shrink-0" />
                   <span className="truncate">All Notes</span>
                 </button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="mr-1 text-muted-foreground"
-                  aria-label="New Folder"
-                  title="New Folder"
-                  onClick={onNewFolder}
-                >
-                  <FolderPlus className="size-4" />
-                </Button>
               </div>
             </ContextMenuTrigger>
             <ContextMenuContent className="w-44">
@@ -136,6 +134,21 @@ export function FolderPanel({
             <span className="truncate">Starred</span>
           </button>
 
+          <div className="mt-4 flex items-center justify-between pl-3">
+            <h2 className="text-xs font-semibold text-muted-foreground">
+              Folders
+            </h2>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="mr-1 text-muted-foreground"
+              aria-label="New Folder"
+              title="New Folder"
+              onClick={onNewFolder}
+            >
+              <FolderPlus className="size-4" />
+            </Button>
+          </div>
           {folders.hasFailed ? (
             <div className="space-y-2 p-4 text-center">
               <p role="alert" className="text-xs text-muted-foreground">
@@ -160,7 +173,7 @@ export function FolderPanel({
                     <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
                   ) : (
                     node.noteCount > 0 && (
-                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      <span className="shrink-0 text-xs tabular-nums opacity-80">
                         {node.noteCount}
                       </span>
                     )

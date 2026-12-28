@@ -1,7 +1,11 @@
 import { isMissing } from "@/lib/api"
 import type { Autosave } from "@/lib/autosave/autosave"
 import type { Folder } from "@/lib/data/folders"
-import { FOLDER_GONE, FOLDER_LOOP, folderMessage } from "@/lib/folder-messages"
+import {
+  FOLDER_GONE,
+  FOLDERS_CHANGED,
+  folderMessage,
+} from "@/lib/folder-messages"
 import { idsWithin } from "@/lib/folder-tree"
 import type { Folders } from "@/lib/use-folders"
 import type { Notes } from "@/lib/use-notes"
@@ -40,9 +44,9 @@ export function useMove(notes: Notes, folders: Folders, autosave: Autosave) {
     to: string | null
   ): Promise<string | null> {
     if (folder.parentId === to) return null
-    // The API checks this too, with what other devices have changed.
+    // Not offered, unless another device has moved the goal in here meanwhile.
     if (to !== null && idsWithin(folders.list ?? [], folder.id).has(to)) {
-      return FOLDER_LOOP
+      return FOLDERS_CHANGED
     }
     try {
       await folders.move(folder.id, to)

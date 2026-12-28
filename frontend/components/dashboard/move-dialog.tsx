@@ -1,5 +1,5 @@
 import { Folder } from "lucide-react"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { FolderTree } from "@/components/dashboard/folder-tree"
 import { FormError } from "@/components/form-error"
 import { SubmitButton } from "@/components/submit-button"
@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { pathTo } from "@/lib/folder-tree"
+import { buildTree, idsWithin, pathTo } from "@/lib/folder-tree"
 import { useAction } from "@/lib/use-action"
 import type { Folders } from "@/lib/use-folders"
 import { cn } from "@/lib/utils"
@@ -22,6 +22,7 @@ export function MoveDialog({
   name,
   none,
   from,
+  moving,
   folders,
   onMove,
   onClose,
@@ -33,6 +34,8 @@ export function MoveDialog({
   none: string
   /** The folder that it is in now. */
   from: string | null
+  /** The folder that is moved. It and its subfolders are no goal, so they are left out. */
+  moving?: string
   folders: Folders
   /** Gives a message if it did not work. */
   onMove: (to: string | null) => Promise<string | null>
@@ -43,6 +46,12 @@ export function MoveDialog({
     () => new Set(pathTo(folders.list ?? [], from).map(({ id }) => id))
   )
   const { busy, error, setError, run } = useAction()
+  const { list, tree } = folders
+  const goals = useMemo(() => {
+    if (!list || moving === undefined) return tree
+    const inside = idsWithin(list, moving)
+    return buildTree(list.filter(({ id }) => !inside.has(id)))
+  }, [list, tree, moving])
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -71,8 +80,8 @@ export function MoveDialog({
               className={cn(
                 "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
                 chosenId === null
-                  ? "bg-primary/10 font-medium text-primary"
-                  : "hover:bg-muted/60"
+                  ? "bg-selected font-semibold text-selected-foreground"
+                  : "hover:bg-muted"
               )}
               onClick={() => setChosenId(null)}
             >
@@ -80,7 +89,7 @@ export function MoveDialog({
               {none}
             </button>
             <FolderTree
-              nodes={folders.tree}
+              nodes={goals}
               selectedId={chosenId}
               unfolded={unfolded}
               onToggle={(id) =>

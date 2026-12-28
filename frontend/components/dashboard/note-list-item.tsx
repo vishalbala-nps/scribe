@@ -49,8 +49,10 @@ export const NoteListItem = memo(function NoteListItem({
           disabled={busy}
           aria-current={active ? "true" : undefined}
           className={cn(
-            "w-full border-b border-border/50 px-4 py-3 text-left transition-colors",
-            active ? "bg-muted" : "hover:bg-muted/40",
+            "relative w-full border-b border-border/50 px-4 py-3 text-left transition-colors",
+            active
+              ? "bg-selected-note before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-selected-bar"
+              : "hover:bg-muted/60",
             busy && "cursor-not-allowed opacity-60",
             "data-[state=open]:bg-muted data-[state=open]:ring-1 data-[state=open]:ring-primary/30 data-[state=open]:ring-inset"
           )}

@@ -119,6 +119,84 @@ test.describe("the tree", () => {
   })
 })
 
+test("on a wide screen, menus open with a right click only", async ({
+  page,
+  api,
+  ada,
+}) => {
+  const work = api.addFolder(ada.id, "Work")
+  api.addNote(ada.id, { title: "Alpha", folderId: work.id })
+  await signIn(page, ada.email)
+  await folder(page, "Work").click()
+  await expect(nextTo(page, "Delete note")).toBeVisible()
+  await expect(nextTo(page, "Move note")).toBeHidden()
+  await expect(
+    list(page).getByRole("button", { name: "Folder menu" })
+  ).toBeHidden()
+})
+
+test.describe("the open note", () => {
+  const path = (page: Page, name: string) => nextTo(page, name)
+
+  test("says which folder it is in, and opens that folder", async ({
+    page,
+    api,
+    ada,
+  }) => {
+    const work = api.addFolder(ada.id, "Work")
+    const trips = api.addFolder(ada.id, "Trips", work.id)
+    api.addNote(ada.id, { title: "Loose" })
+    api.addNote(ada.id, { title: "Oslo", folderId: trips.id })
+    api.addNote(ada.id, { title: "Rome", folderId: trips.id })
+    await signIn(page, ada.email)
+    await item(page, /Oslo/).click()
+    await title(page).fill("Oslo in May")
+    await path(page, "Work › Trips").click()
+    await expect(heading(page, "Trips")).toBeVisible()
+    await expect(folder(page, "Trips")).toBeVisible()
+    // Not the first note of the folder, but the one that was open.
+    await expect(title(page)).toHaveValue("Oslo in May")
+    await expect(item(page, /Oslo in May/)).toHaveAttribute(
+      "aria-current",
+      "true"
+    )
+
+    await choose(page, item(page, /Oslo/), "Move to")
+    await moveTo(page, "Work")
+    await expect(path(page, "Work")).toHaveText("Work")
+
+    await panel(page).getByRole("button", { name: "Starred" }).click()
+    await panel(page).getByRole("button", { name: "All Notes" }).click()
+    await item(page, /Loose/).click()
+    await expect(path(page, "No folder")).toBeVisible()
+  })
+
+  test("shows the name of its folder also if the path is too long", async ({
+    page,
+    api,
+    ada,
+  }) => {
+    const outer = api.addFolder(ada.id, "Advanced programming ".repeat(8))
+    const inner = api.addFolder(ada.id, "Lab exercises", outer.id)
+    api.addNote(ada.id, { title: "Lab 1", folderId: inner.id })
+    await signIn(page, ada.email)
+    await item(page, /Lab 1/).click()
+    const name = page.getByRole("article").getByText("Lab exercises")
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 720 })
+      await expect(name).toBeInViewport({ ratio: 1 })
+      expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
+        true
+      )
+      await expect(nextTo(page, "Delete note")).toBeInViewport({ ratio: 1 })
+    }
+    // On a phone, the date is there instead.
+    await page.setViewportSize(PHONE)
+    await expect(title(page)).toBeVisible()
+    await expect(name).toBeHidden()
+  })
+})
+
 test.describe("creating a folder", () => {
   test("at the top, and inside another one", async ({ page, api, ada }) => {
     await signIn(page, ada.email)
@@ -190,8 +268,7 @@ test.describe("renaming a folder", () => {
     api.addNote(ada.id, { title: "Alpha", folderId: id })
     await signIn(page, ada.email)
     await folder(page, "Work").click()
-    await list(page).getByRole("button", { name: "Folder menu" }).click()
-    await page.getByRole("menuitem", { name: "Rename" }).click()
+    await choose(page, folder(page, "Work"), "Rename")
     await expect(nameField(page)).toHaveValue("Work")
     // The old name is selected, so typing replaces it.
     await expect(nameField(page)).toBeFocused()
@@ -245,29 +322,34 @@ test.describe("moving a folder", () => {
     await expect.poll(() => api.folder(trips.id)?.parentId).toBe(null)
   })
 
-  test("into itself or its own subfolder is refused", async ({
+  test("into itself or its own subfolder is not offered", async ({
     page,
     api,
     ada,
   }) => {
     const work = api.addFolder(ada.id, "Work")
-    const trips = api.addFolder(ada.id, "Trips", work.id)
+    api.addFolder(ada.id, "Trips", work.id)
+    api.addFolder(ada.id, "Home")
     await signIn(page, ada.email)
     await choose(page, folder(page, "Work"), "Move to")
-    await moveTo(page, "Work")
-    await expect(problem(page)).toContainText("cannot be moved into itself")
     const question = page.getByRole("dialog")
+    await expect(question.getByRole("button", { name: "Home" })).toBeVisible()
+    for (const name of ["Work", "Trips"]) {
+      await expect(
+        question.getByRole("button", { name, exact: true })
+      ).toHaveCount(0)
+    }
+    await page.keyboard.press("Escape")
+    // A note can go into all of them.
+    api.addNote(ada.id, { title: "Alpha" })
+    await page.reload()
+    await choose(page, item(page, /Alpha/), "Move to")
     await question.getByRole("button", { name: "Subfolders of Work" }).click()
     await moveTo(page, "Trips")
-    await expect(problem(page)).toContainText("cannot be moved into itself")
-    expect(api.folder(work.id)?.parentId).toBe(null)
-    expect(api.folder(trips.id)?.parentId).toBe(work.id)
-    expect(api.noteRequests.filter(({ method }) => method === "PUT")).toEqual(
-      []
-    )
+    await expect(question).toHaveCount(0)
   })
 
-  test("that would make a loop with a move on another device is refused", async ({
+  test("that another device has made impossible says so", async ({
     page,
     api,
     ada,
@@ -279,8 +361,12 @@ test.describe("moving a folder", () => {
     api.moveFolderElsewhere(b.id, a.id)
     await choose(page, folder(page, "Aaa"), "Move to")
     await moveTo(page, "Bbb")
-    await expect(problem(page)).toContainText("cannot be moved into itself")
+    await expect(problem(page)).toContainText("changed on another device")
     expect(api.folder(a.id)?.parentId).toBe(null)
+    // The tree is loaded again, and there it is not offered any more.
+    await expect(
+      page.getByRole("dialog").getByRole("button", { name: "Bbb" })
+    ).toHaveCount(0)
   })
 
   test("that fails changes nothing", async ({ page, api, ada }) => {
@@ -296,7 +382,7 @@ test.describe("moving a folder", () => {
 })
 
 test.describe("moving a note", () => {
-  test("from its menu and from above the text, and into no folder", async ({
+  test("from its menu into another folder, and into no folder", async ({
     page,
     api,
     ada,
@@ -311,7 +397,7 @@ test.describe("moving a note", () => {
     await item(page, /Alpha/).click()
     await expect(title(page)).toHaveValue("Alpha")
 
-    await nextTo(page, "Move note").click()
+    await choose(page, item(page, /Alpha/), "Move to")
     // The list is right at once, not only after it was loaded again.
     api.holdNext({ method: "GET", list: "pinned=false" })
     await moveTo(page, "Home")
@@ -348,7 +434,7 @@ test.describe("moving a note", () => {
     await title(page).fill("Alpha two")
     await expect.poll(api.held).toBe(1)
     await title(page).fill("Alpha three")
-    await nextTo(page, "Move note").click()
+    await choose(page, item(page, /Alpha/), "Move to")
     await moveTo(page, "Work")
     await expect(folder(page, "Work")).toHaveText("Work1")
     api.release()
@@ -369,7 +455,7 @@ test.describe("moving a note", () => {
     const { id } = api.addNote(ada.id, { title: "Alpha" })
     await signIn(page, ada.email)
     await item(page, /Alpha/).click()
-    await nextTo(page, "Move note").click()
+    await choose(page, item(page, /Alpha/), "Move to")
     api.failNext({ method: "PUT", id })
     await moveTo(page, "Work")
     await expect(problem(page)).toContainText("Something went wrong")
@@ -417,6 +503,9 @@ test.describe("with the mouse", () => {
     await page.mouse.move(start.x + 45, start.y + 20, { steps: 3 })
     const goal = (await to.boundingBox())!
     await page.mouse.move(goal.x + 40, goal.y + 10, { steps: 5 })
+    // A browser says again and again what the mouse is over, also when it rests. Here
+    // that only happens when it moves inside the target.
+    await page.mouse.move(goal.x + 42, goal.y + 11)
   }
 
   test("a note goes into a folder, and out of it on All Notes", async ({
@@ -471,9 +560,13 @@ test.describe("with the mouse", () => {
       const from = folder(page, "Work")
       await dragOver(page, from, folder(page, goal))
       await page.mouse.up()
-      const message = page.getByText("cannot be moved into itself")
-      await expect(message.first()).toBeVisible()
     }
+    // Nothing happens, and nothing is said.
+    await page.waitForTimeout(300)
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0)
+    expect(api.noteRequests.filter(({ method }) => method === "PUT")).toEqual(
+      []
+    )
     expect(api.folder(work.id)?.parentId).toBe(null)
     await dragOver(page, folder(page, "Trips"), folder(page, "Home"))
     await page.mouse.up()
@@ -691,7 +784,7 @@ test.describe("an answer that comes late", () => {
       await expect.poll(api.held).toBe(2)
     }
     await refresh()
-    await nextTo(page, "Move note").click()
+    await choose(page, item(page, /Alpha/), "Move to")
     await moveTo(page, "Home")
     await expect(folder(page, "Home")).toHaveText("Home1")
     api.release()
@@ -724,7 +817,7 @@ test.describe("the address", () => {
     await page.goto(`/dashboard?folder=${last.id}`)
     await expect(folder(page, "Zoo")).toBeInViewport()
     await item(page, /Lion/).click()
-    await nextTo(page, "Move note").click()
+    await choose(page, item(page, /Lion/), "Move to")
     await expect(
       page.getByRole("dialog").getByRole("button", { name: "Zoo", exact: true })
     ).toBeInViewport()
@@ -868,8 +961,7 @@ test("names of folders stay private", async ({ page, api, ada }) => {
   const { id } = api.addFolder(ada.id, "Topsecret")
   await signIn(page, ada.email)
   await folder(page, "Topsecret").click()
-  await list(page).getByRole("button", { name: "Folder menu" }).click()
-  await page.getByRole("menuitem", { name: "Rename" }).click()
+  await choose(page, folder(page, "Topsecret"), "Rename")
   await nameField(page).fill("Topsecret two")
   await page.keyboard.press("Enter")
   await expect(heading(page, "Topsecret two")).toBeVisible()

@@ -54,7 +54,7 @@ it("a folder that is already gone counts as deleted, but not as renamed", async 
 })
 
 it.each([
-  [422, "folder_cycle", /cannot be moved into itself/],
+  [422, "folder_cycle", /changed on another device/],
   [422, "name_required", /Enter a name/],
   [422, "name_too_long", /at most 255 characters/],
   [404, "not_found", /does not exist any more/],

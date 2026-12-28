@@ -4,7 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import { useCallback, useMemo, useState } from "react"
-import { isMissing } from "@/lib/api"
+import { isMissing, problemOf } from "@/lib/api"
 import {
   createFolder,
   deleteFolder,
@@ -65,12 +65,14 @@ export function useFolders(openId: string | null) {
     [client]
   )
 
-  /** Something that is gone is still in the tree, so that is loaded again. */
+  /** If the API knows something that the tree does not, that is loaded again. */
   async function attempt<T>(action: Promise<T>): Promise<T> {
     try {
       return await action
     } catch (error) {
-      if (isMissing(error)) void reloadFolders(client)
+      if (isMissing(error) || problemOf(error) === "folder-cycle") {
+        void reloadFolders(client)
+      }
       throw error
     }
   }

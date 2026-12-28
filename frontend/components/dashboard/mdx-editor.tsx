@@ -189,7 +189,7 @@ export default function MdxEditor({
               <div className="w-full">
                 <input
                   onChange={(e) => onChangeTitle(e.target.value)}
-                  className="w-full border-b border-border bg-transparent px-8 py-4 text-2xl font-semibold outline-none placeholder:text-muted-foreground"
+                  className="w-full border-b border-border bg-transparent px-8 py-4 text-2xl font-semibold text-foreground outline-none placeholder:text-muted-foreground"
                   defaultValue={title}
                   maxLength={MAX_TITLE_LENGTH}
                   autoFocus={focusTitle}

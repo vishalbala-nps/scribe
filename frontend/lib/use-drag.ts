@@ -31,7 +31,8 @@ export const dragProps = (what: Dragged) => ({
 
 /** For the folders that something can be dropped on. Null means "in no folder". */
 export function useDropTargets(
-  onDrop: (what: Dragged, folderId: string | null) => void
+  onDrop: (what: Dragged, folderId: string | null) => void,
+  canDrop: (what: Dragged, folderId: string | null) => boolean
 ) {
   /** Undefined if the mouse is over none of them. */
   const [over, setOver] = useState<string | null | undefined>()
@@ -39,8 +40,8 @@ export function useDropTargets(
   const dropProps = (folderId: string | null) => ({
     onDragOver: (event: DragEvent) => {
       // For example a file from the desktop.
-      if (!dragged) return
-      // Says that something can be dropped here.
+      if (!dragged || !canDrop(dragged, folderId)) return
+      // Says that something can be dropped here. Otherwise, the browser allows no drop.
       event.preventDefault()
       event.dataTransfer.dropEffect = "move"
       setOver(folderId)

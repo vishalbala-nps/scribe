@@ -8,10 +8,12 @@ import {
 } from "lucide-react"
 import dynamic from "next/dynamic"
 import type { ReactNode } from "react"
+import { NoteLocation } from "@/components/dashboard/note-location"
 import { SaveStatus } from "@/components/dashboard/save-status"
 import { Loading } from "@/components/loading"
 import { Button } from "@/components/ui/button"
 import type { Autosave, NotePatch } from "@/lib/autosave/autosave"
+import type { Folder } from "@/lib/data/folders"
 import type { NoteToMove } from "@/lib/use-move"
 import { longTime } from "@/lib/note-dates"
 import { type Notes, useOpenNote } from "@/lib/use-notes"
@@ -30,6 +32,8 @@ export function NoteEditor({
   autosave,
   busy,
   isNew,
+  folders,
+  onOpenFolder,
   onBack,
   onStar,
   onMove,
@@ -42,6 +46,9 @@ export function NoteEditor({
   busy: boolean
   /** Just created, so its title is typed next. */
   isNew: boolean
+  /** Undefined while they are not loaded. */
+  folders: Folder[] | undefined
+  onOpenFolder: (folderId: string | null) => void
   onBack: () => void
   onStar: (note: { id: string; pinned: boolean }) => void
   onMove: (note: NoteToMove) => void
@@ -95,8 +102,8 @@ export function NoteEditor({
   const change = (patch: NotePatch) => notes.edit(note.id, patch)
   return (
     <article className="flex min-w-0 flex-1 flex-col">
-      <div className="flex items-center justify-between border-b border-border px-4 py-2 md:px-6">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2 md:px-6">
+        <div className="flex min-w-0 items-center gap-2">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -106,7 +113,13 @@ export function NoteEditor({
           >
             <ChevronLeft className="size-4" />
           </Button>
-          <p className="text-xs text-muted-foreground">
+          <NoteLocation
+            folders={folders}
+            folderId={note.folderId}
+            onOpen={() => onOpenFolder(note.folderId)}
+          />
+          {/* In a narrow window, the folder needs the room. The list has the time. */}
+          <p className="shrink-0 text-xs text-muted-foreground md:max-lg:hidden">
             {longTime(note.updatedAt)}
           </p>
           <SaveStatus noteId={note.id} autosave={autosave} />
@@ -128,9 +141,11 @@ export function NoteEditor({
               />
             )}
           </Button>
+          {/* On wide screens, the note's menu in the list and the mouse do this. */}
           <Button
             variant="ghost"
             size="icon-sm"
+            className="md:hidden"
             aria-label="Move note"
             title="Move to…"
             onClick={() => onMove({ ...note, title: text.title })}

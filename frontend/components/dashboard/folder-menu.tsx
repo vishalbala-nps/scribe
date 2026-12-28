@@ -83,7 +83,7 @@ export function FolderContextMenu({
   )
 }
 
-/** The same menu behind a button, next to the name of the open folder. */
+/** The same menu behind a button, for phones, where the panel is closed. */
 export function FolderMenuButton({ onAction }: { onAction: OnAction }) {
   const { select, onCloseAutoFocus } = useMenu(onAction)
   return (
@@ -92,7 +92,7 @@ export function FolderMenuButton({ onAction }: { onAction: OnAction }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          className="text-muted-foreground hover:text-foreground"
+          className="text-muted-foreground hover:text-foreground md:hidden"
           aria-label="Folder menu"
         >
           <MoreHorizontal className="size-4" />

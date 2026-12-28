@@ -366,6 +366,10 @@ function Panels({ person, onAutosave }: Props) {
           autosave={autosave}
           busy={noteId !== null && noteId === busyId}
           isNew={noteId !== null && noteId === newId}
+          folders={folders.list}
+          onOpenFolder={(id) =>
+            goToPlace({ view: "all", folderId: id, noteId })
+          }
           onBack={backToList}
           onStar={star}
           onMove={askToMove}

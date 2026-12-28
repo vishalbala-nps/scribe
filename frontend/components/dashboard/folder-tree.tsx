@@ -46,8 +46,8 @@ export function FolderTree({
         className={cn(
           "flex w-full items-center rounded-lg pr-2 text-sm transition-colors",
           isSelected
-            ? "bg-primary/10 font-medium text-primary"
-            : "hover:bg-muted/60"
+            ? "bg-selected font-semibold text-selected-foreground"
+            : "hover:bg-muted"
         )}
       >
         <button
@@ -62,7 +62,7 @@ export function FolderTree({
         >
           <ChevronDown
             className={cn(
-              "size-3.5 text-muted-foreground transition-transform duration-150 md:size-3",
+              "size-3.5 opacity-60 transition-transform duration-150 md:size-3",
               !isUnfolded && "-rotate-90"
             )}
           />
