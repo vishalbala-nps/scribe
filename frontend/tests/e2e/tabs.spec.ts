@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test"
 import { test } from "./fake-api"
 import { expect } from "./fixtures"
-import { logOut, signIn } from "./people"
+import { dashboard, logOut, signIn } from "./people"
 
 const title = (page: Page) => page.getByPlaceholder("Untitled")
 const elsewhere = (page: Page) =>
@@ -96,6 +96,8 @@ test("a waiting tab continues when the other one is closed", async ({
 }) => {
   api.addNote(ada.id, { title: "Alpha", content: "a" })
   await signIn(page, ada.email)
+  // Before that, the second tab could be the first one to be ready.
+  await expect(dashboard(page)).toBeVisible()
   const second = await openTab(context)
   await expect(elsewhere(second)).toBeVisible()
   api.addNote(ada.id, { title: "Added later", content: "b" })
@@ -111,6 +113,8 @@ test("with three tabs, the one I choose is used", async ({
 }) => {
   api.addNote(ada.id, { title: "Alpha", content: "a" })
   await signIn(page, ada.email)
+  // Before that, the second tab could be the first one to be ready.
+  await expect(dashboard(page)).toBeVisible()
   const second = await openTab(context)
   await expect(elsewhere(second)).toBeVisible()
   const third = await openTab(context)
@@ -164,6 +168,8 @@ test("signing out in one tab signs the waiting tab out too", async ({
   ada,
 }) => {
   await signIn(page, ada.email)
+  // Before that, the second tab could be the first one to be ready.
+  await expect(dashboard(page)).toBeVisible()
   const second = await openTab(context)
   await expect(elsewhere(second)).toBeVisible()
   await logOut(page, ada.email)

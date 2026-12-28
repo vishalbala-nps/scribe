@@ -42,10 +42,14 @@ export function useSingleTab(
     let noAnswerTimer: ReturnType<typeof setTimeout> | undefined
     const channel = new BroadcastChannel(name)
 
-    function onLock() {
+    /** `cancelled` belongs to the request that got the lock. */
+    function onLock(cancelled?: AbortSignal) {
+      // Chrome can still give the lock to a request that was just cancelled.
+      // Keeping it would block every tab, also this one, so give it back.
+      if (stopped || cancelled?.aborted) return
       clearTimeout(checkingTimer)
       clearTimeout(noAnswerTimer)
-      if (!stopped) setState("active")
+      setState("active")
       return new Promise<void>((resolve) => {
         release = resolve
       })
@@ -59,7 +63,7 @@ export function useSingleTab(
         await navigator.locks.request(
           name,
           steal ? { steal } : { signal: mine.signal },
-          onLock
+          () => onLock(mine.signal)
         )
       } catch {
         // Either this tab left the line itself, or another tab took the lock.
@@ -104,7 +108,7 @@ export function useSingleTab(
 
     // Browsers only offer locks on https and localhost.
     if ("locks" in navigator) void getInLine()
-    else void Promise.resolve().then(onLock)
+    else void Promise.resolve().then(() => onLock())
 
     return () => {
       stopped = true

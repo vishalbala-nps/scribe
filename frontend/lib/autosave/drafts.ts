@@ -46,13 +46,15 @@ function isDraft(value: unknown): value is Draft {
 function getLock(name: string, timeout?: number): Promise<(() => void) | null> {
   // Browsers only offer locks on https and localhost.
   if (!navigator.locks) return Promise.resolve(() => {})
+  const signal =
+    timeout === undefined ? undefined : AbortSignal.timeout(timeout)
   return new Promise((resolve) => {
     navigator.locks
-      .request(
-        name,
-        timeout === undefined ? {} : { signal: AbortSignal.timeout(timeout) },
-        () => new Promise<void>((release) => resolve(release))
-      )
+      .request(name, signal ? { signal } : {}, () => {
+        // Chrome can still give the lock to a request that was just cancelled.
+        if (signal?.aborted) return
+        return new Promise<void>((release) => resolve(release))
+      })
       .catch(() => resolve(null))
   })
 }
