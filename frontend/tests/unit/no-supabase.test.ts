@@ -15,7 +15,7 @@ function files(dir: string): string[] {
   })
 }
 
-it("nothing mentions Supabase, which only the website in web/ uses", () => {
+it("nothing mentions Supabase: only the API talks to the database", () => {
   const found = files(root)
     .filter((file) => /supabase/i.test(readFileSync(file, "utf8")))
     .map((file) => path.relative(root, file))

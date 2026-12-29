@@ -1,5 +1,6 @@
 name: CI
 
+# The website. The API has its own file, server.yml.
 on: push
 
 permissions:
@@ -12,55 +13,45 @@ concurrency:
 
 jobs:
   checks:
-    # The live website and the new one. Each is checked even if the other fails.
-    strategy:
-      fail-fast: false
-      matrix:
-        site: [web, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Actions such as upload-artifact still start from the root.
     defaults:
       run:
-        working-directory: ${{ matrix.site }}
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: ${{ matrix.site }}/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
 
   e2e:
-    strategy:
-      fail-fast: false
-      matrix:
-        site: [web, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: ${{ matrix.site }}
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: ${{ matrix.site }}/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
-      # Builds the website, then runs the browser tests. For web/, against a fake
-      # Supabase.
+      # Builds the website, then runs the browser tests.
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v7
         if: ${{ failure() }}
         with:
-          name: playwright-report-${{ matrix.site }}
-          path: ${{ matrix.site }}/playwright-report/
+          name: playwright-report
+          path: frontend/playwright-report/
           retention-days: 7
           if-no-files-found: ignore

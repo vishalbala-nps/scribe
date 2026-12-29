@@ -11,15 +11,19 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 * **Images** — Embed images via URL
 * **Links** — Insert and edit hyperlinks inline
 * **Auto-save** — Notes save automatically as you type
-* **Download notes** — Export any note as a `.md` file
-* **Import from Markdown** — Import `.md` files as new notes
-* **Folders** — Organize notes into nested folders with right-click context menus
-* **Pinned notes** — Star notes to pin them to the top of the list
+* **Search** — Search the titles and texts of all notes
+* **Export** — Download one note as a `.md` file, or all notes as a zip
+* **Import** — Import `.md` files or a zip with folders
+* **Folders** — Organize notes into nested folders, from a menu or by dragging
+* **Several devices** — If a note was changed on two devices, Scribe shows both texts and asks which one to keep
+* **Starred notes** — Star the notes that matter most to find them quickly
 
 ## Tech Stack
 
 * [Next.js 16](https://nextjs.org/) (App Router)
-* [Supabase](https://supabase.com/) — Auth + Postgres database
+* [Spring Boot 4](https://spring.io/projects/spring-boot) with Java 17 — REST API
+* [PostgreSQL 17](https://www.postgresql.org/) — Database, with [Flyway](https://github.com/flyway/flyway) for changes to the tables
+* [Firebase Authentication](https://firebase.google.com/docs/auth) — Sign-in with email or Google
 * [Tailwind CSS v4](https://tailwindcss.com/) + [shadcn/ui](https://ui.shadcn.com/)
 * [MDXEditor](https://mdxeditor.dev/) — Rich text / Markdown editor
 * [CodeMirror 6](https://codemirror.net/) — Source mode with `cm6-theme-basic-dark`
@@ -27,14 +31,12 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 
 ## Repository
 
-* `web/` — the website. Run all `npm` commands here.
-* `frontend/` — the new website, which uses the API in `server/` and will replace `web/`. So far it has the public pages, the sign-in with Firebase and the dashboard with notes: write, star and delete them, save while typing, and offer text again that was not saved. Notes can be put into nested folders, from a menu or by dragging. Search, import and export come next. It has the same `npm` commands as `web/`.
+* `frontend/` — the website. Run all `npm` commands here. The browser talks to Firebase to sign in, and to the API for everything else.
   A new note has the shortcut ⌘⌥N on a Mac and Ctrl+Alt+N elsewhere.
-  If a note was changed on two devices, it shows both texts and asks which one to keep.
   Its settings are in `frontend/.env`, which Git ignores. Copy `.env.example` and fill in the address of the API and the values from Firebase → Project settings → General → Your apps. In Firebase → Authentication, turn on Email/Password and Google.
   The browser tests (`npm run test:e2e`) use Firebase's emulator and a fake API on your own computer, with their own settings.
   `npm run api:types` writes the types of the API again when `server/openapi.json` changes.
-* `server/` — the new API, in Java 17 with Spring Boot. It stores the notes. Only the new website uses it. Each request needs the Firebase token of a person with a confirmed email (`Authorization: Bearer ...`), and the first one creates the user. `GET /api/v1/me` shows the ID of the user. `POST /api/v1/account/sign-out-everywhere` signs the person out on all devices: the API remembers the time and refuses all older sign-ins. `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
+* `server/` — the API, in Java 17 with Spring Boot. It stores the notes, and only it talks to the database. Each request needs the Firebase token of a person with a confirmed email (`Authorization: Bearer ...`), and the first one creates the user. `GET /api/v1/me` shows the ID of the user. `POST /api/v1/account/sign-out-everywhere` signs the person out on all devices: the API remembers the time and refuses all older sign-ins. `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
   The notes are at `/api/v1/notes`: list (`page`, `limit`, `folderId`, `pinned`, and `q` to search), create, open, change, move to a folder and delete.
   Every note has a `version`, which grows with each new title or text. Send it along when you change one of them. If the note has another version by now, the answer is 409 with the current note, and nothing is saved.
   The folders are at `/api/v1/folders`: list with the number of notes, create, rename, move into another folder and delete with everything inside.
@@ -48,58 +50,57 @@ A simple, fast notes app to capture ideas and stay organized — from any device
   `SCRIBE_ALLOWED_ORIGINS` lists the websites that may call the API from a browser.
   Run `./start.sh` here to start it on `http://localhost:8080`, and `./mvnw verify` to test it.
   To try the sign-in by hand, serve the page in `server/auth-test/` with `python3 -m http.server 5500 -d auth-test` and open `http://localhost:5500`.
-* `supabase/` — database migrations and the account deletion function. Run `supabase` commands from the root.
 
 ## Local Setup
 
 ### Prerequisites
 
 * Node.js 22.12 or newer
-* A [Supabase](https://supabase.com/) project
+* Java 17
+* Docker, for PostgreSQL
+* A [Firebase](https://firebase.google.com/) project. The free plan is enough.
 
 ### 1. Clone and install
 
 ```bash
 git clone https://github.com/vishalbala-nps/scribe.git
-cd scribe/web
+cd scribe/frontend
 npm install
 ```
 
-### 2. Set up environment variables
+### 2. Set up Firebase
 
-Create a file named `.env.local` in `web/` with these two values. Git ignores it.
+1. **Authentication → Sign-in method**: turn on Email/Password and Google
+2. **Project settings → Service accounts → Generate new private key**: save the file as `server/keys/firebase.json`. It is a secret, and Git ignores it.
+3. **Project settings → General → Your apps**: add a web app. You need its values in step 5.
 
-```bash
-NEXT_PUBLIC_SUPABASE_URL=<your project URL>
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<your anon key>
-```
+### 3. Prepare the database
 
-You can find these in your Supabase project under **Settings → API**.
-
-### 3. Apply the database schema
-
-From the root of the repository:
+Start PostgreSQL once, with a password of your own:
 
 ```bash
-supabase link --project-ref <your-project-ref>
-supabase db push
+docker run -d --name postgres -e POSTGRES_PASSWORD=<your password> -v scribe-data:/var/lib/postgresql/data -p 127.0.0.1:5432:5432 postgres:17
 ```
 
-### 4. Configure Auth
+Then, in `server/`, run this once and choose "local":
 
-In your Supabase project → **Authentication → URL Configuration**:
+```bash
+./db/setup.sh
+```
 
-* Set **Site URL** to `http://localhost:3000`
-* Add `http://localhost:3000/auth/callback` to **Redirect URLs**
+### 4. Start the API
 
-To enable **Google OAuth**:
+In `server/`:
 
-1. Create OAuth credentials in [Google Cloud Console](https://console.cloud.google.com/)
-2. In Supabase → **Authentication → Providers → Google**, enter your Client ID and Secret
+```bash
+./start.sh
+```
 
-### 5. Run the app
+It creates its tables and runs on `http://localhost:8080`.
 
-In `web/`:
+### 5. Start the website
+
+In `frontend/`, copy `.env.example` to `.env` and fill in the values from Firebase. Every visitor can see them, so they are no secret. Then:
 
 ```bash
 npm run dev
@@ -107,21 +108,32 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## Deployment (Vercel)
+## Deployment
 
-1. Push the repo to GitHub
-2. Import the project on [Vercel](https://vercel.com/) and set **Root Directory** to `web`
-3. Add the environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) under **Settings → Environment Variables**
-4. Deploy
+The live site runs on [Vercel](https://vercel.com/) as two projects, with a PostgreSQL database at Supabase. Nothing in the code depends on either of them.
 
-After the first deploy, update your Supabase Auth settings:
+| | API | Website |
+|---|---|---|
+| **Root Directory** | `server` | `frontend` |
+| **Preset** | Container (uses the `Dockerfile`) | Next.js |
+| **Production branch** | `api-production` | `frontend-production` |
 
-* **Site URL** → your Vercel URL (e.g. [`https://your-app.vercel.app`)](https://your-app.vercel.app\))
-* **Redirect URLs** → add [`https://your-app.vercel.app/auth/callback`](https://your-app.vercel.app/auth/callback)
+Choose a region near the database for both.
+
+1. Run `server/db/setup.sh` and choose "remote". Then commit the certificate `server/db/remote-ca.crt`.
+2. Settings of the API:
+   * the five `SCRIBE_DB_...` values from `server/keys/db.remote.properties`
+   * `SCRIBE_FIREBASE_KEY`: the whole text of the key file
+   * `SCRIBE_ALLOWED_ORIGINS`: the address of the website, without a `/` at the end
+   * `PORT`: `8080`
+3. Settings of the website: the values from `frontend/.env.example`, with the address of the API. They are built in, so a change needs a new build.
+4. In Firebase → **Authentication → Settings → Authorized domains**, add the address of the website.
+
+`/actuator/health` of the API shows whether it runs.
 
 ## Scripts
 
-In `web/`:
+In `frontend/`:
 
 ```bash
 npm run dev        # Start development server
@@ -130,15 +142,23 @@ npm run lint       # Run ESLint
 npm run typecheck  # Run TypeScript type checking
 npm run format     # Format with Prettier
 npm test           # Run unit tests
-npm run test:e2e   # Build, then run browser tests against a fake Supabase
+npm run test:e2e   # Build, then run browser tests
+npm run api:types  # Write the types of the API again
+```
+
+In `server/`:
+
+```bash
+./start.sh         # Start the API
+./mvnw verify      # Build and run all tests
 ```
 
 ## Tests
 
-Unit tests are in `web/tests/unit`. Browser tests are in `web/tests/e2e` and use a small fake Supabase server on your own computer, so they never touch a real project. Install the test browser once with `npx playwright install chromium`.
+The tests of the website are in `frontend/tests/unit` and `frontend/tests/e2e`. The browser tests use Firebase's emulator and a fake API on your own computer, so they never touch a real project. Install the test browser once with `npx playwright install chromium`.
 
-`npm run test:e2e` leaves a build in `web/.next` that only works with the fake server. Run `npm run build` again before `npm run start`.
+`npm run test:e2e` leaves a build in `frontend/.next` that only works with these. Run `npm run build` again before `npm run start`.
+
+The tests of the API are in `server/src/test`. They need the running PostgreSQL and only use the database `scribe_test`, which they empty.
 
 GitHub Actions runs type checking, linting and all tests on every push.
-
-If ESLint reports unused suppressions after you fix an old error, run `npx eslint --prune-suppressions`.

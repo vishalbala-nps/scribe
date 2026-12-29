@@ -1,7 +1,0 @@
-{
-  "lib/sidebar-context.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  }
-}

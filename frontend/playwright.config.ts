@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test"
 
-// Not the port of `npm run dev`, nor the one of the browser tests in web/.
+// Not the port of `npm run dev`.
 const APP_URL = "http://localhost:3200"
 
 export default defineConfig({
