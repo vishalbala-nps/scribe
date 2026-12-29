@@ -53,7 +53,9 @@ function sendWith(
 
 type Answer<T> = {
   data?: T
-  error?: components["schemas"]["Error"]
+  error?: components["schemas"]["Error"] & {
+    note?: components["schemas"]["FullNote"]
+  }
   response: Response
 }
 
@@ -73,7 +75,7 @@ export async function send<T>(
   const problem = toProblem(answer.response.status, answer.error?.code)
   // Also a new token was refused: signed out on all devices, or deleted.
   if (problem === "unauthorized") await signOut().catch(() => {})
-  throw new ApiError(problem)
+  throw new ApiError(problem, answer.error?.note)
 }
 
 /** For requests that always have an answer with something in it. */

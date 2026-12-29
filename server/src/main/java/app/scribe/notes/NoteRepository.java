@@ -16,12 +16,33 @@ import org.springframework.data.repository.Repository;
  */
 public interface NoteRepository extends Repository<Note, UUID> {
 
+	/** Reads only the start of the text. The "cast" is explained at "page". */
+	String SUMMARY = """
+			select new app.scribe.notes.NoteSummary(n.id, n.title, substring(cast(n.content as String), 1, 200),
+				n.folderId, n.pinned, n.version, n.createdAt, n.updatedAt)
+			from Note n
+			""";
+
 	Note save(Note note);
 
 	Optional<Note> findByIdAndOwnerId(UUID id, String ownerId);
 
+	/** Hibernate first writes what was changed in this transaction, so it is always up to date. */
+	@Query(SUMMARY + "where n.id = :id and n.ownerId = :userId")
+	Optional<NoteSummary> summary(UUID id, String userId);
+
+	/** Leaves the version alone, because no text changes. */
+	@Modifying
+	@Query("update Note n set n.pinned = :pinned where n.id = :id and n.ownerId = :userId")
+	void star(UUID id, String userId, boolean pinned);
+
+	/** The same for the folder. Null takes the note out of its folder. */
+	@Modifying
+	@Query("update Note n set n.folderId = :folderId where n.id = :id and n.ownerId = :userId")
+	void move(UUID id, String userId, UUID folderId);
+
 	/**
-	 * Reads only the start of each text. A filter that is null is ignored.
+	 * A filter that is null is ignored.
 	 * "inRoot" gives only the notes in no folder.
 	 * "pattern" is a search text between two "%", which stand for any text. A "!" in it
 	 * means that the next character is meant literally.
@@ -29,10 +50,7 @@ public interface NoteRepository extends Repository<Note, UUID> {
 	 * long texts in a type of their own. And PostgreSQL cannot see the type of a "pattern"
 	 * that is null, so it would refuse the whole query.
 	 */
-	@Query("""
-			select new app.scribe.notes.NoteSummary(n.id, n.title,
-				substring(cast(n.content as String), 1, 200), n.folderId, n.pinned, n.createdAt, n.updatedAt)
-			from Note n
+	@Query(SUMMARY + """
 			where n.ownerId = :userId
 				and (:folderId is null or n.folderId = :folderId)
 				and (:inRoot = false or n.folderId is null)

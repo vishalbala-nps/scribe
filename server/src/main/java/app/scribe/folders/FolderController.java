@@ -1,6 +1,7 @@
 package app.scribe.folders;
 
 import app.scribe.folders.FolderService.FolderList;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -34,7 +35,8 @@ class FolderController {
 	record NewName(String name) {
 	}
 
-	record MoveFolder(UUID parentId) {
+	/** Null means the top level. Refused if it is missing, because that is a mistake. */
+	record MoveFolder(@JsonProperty(required = true) UUID parentId) {
 	}
 
 	@GetMapping

@@ -649,6 +649,7 @@ test.describe("unsaved text", () => {
             text: { title: "Alpha", content },
             changed: ["content"],
             folder: null,
+            version: 0,
             writtenAt: 1,
           })
         ),

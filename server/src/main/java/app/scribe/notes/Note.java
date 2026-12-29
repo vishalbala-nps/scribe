@@ -17,7 +17,11 @@ import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.Length;
+import org.hibernate.annotations.DynamicUpdate;
 
+// Writes only the columns that changed. A text that is saved can then never bring back
+// an old star or folder, which are changed without loading the note.
+@DynamicUpdate
 @Entity
 @Table(name = "notes",
 		// The link to the folder uses the same column and may be empty. This makes sure
@@ -64,7 +68,10 @@ public class Note {
 	@Column(name = "pinned", nullable = false)
 	private boolean pinned;
 
-	/** Hibernate counts this up, so an old copy cannot overwrite a newer one. */
+	/**
+	 * Hibernate counts this up when the title or the text changes. A client sends it back
+	 * with its next text, so an old copy cannot overwrite a newer one.
+	 */
 	@Version
 	@Column(name = "version", nullable = false)
 	private Long version;
@@ -97,14 +104,6 @@ public class Note {
 		this.title = title;
 		this.content = content;
 		this.updatedAt = now;
-	}
-
-	void setPinned(boolean pinned) {
-		this.pinned = pinned;
-	}
-
-	void setFolderId(UUID folderId) {
-		this.folderId = folderId;
 	}
 
 	public UUID getId() {

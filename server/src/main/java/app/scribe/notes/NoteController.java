@@ -1,6 +1,7 @@
 package app.scribe.notes;
 
 import app.scribe.notes.NoteService.NotePage;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,10 +33,12 @@ class NoteController {
 	record NewNote(String title, String content, UUID folderId) {
 	}
 
-	record NoteChange(String title, String content, Boolean pinned) {
+	/** "version" is the one that the title or text is based on. A star alone needs none. */
+	record NoteChange(String title, String content, Boolean pinned, Long version) {
 	}
 
-	record MoveNote(UUID folderId) {
+	/** Null means "in no folder". Refused if it is missing, because that is a mistake. */
+	record MoveNote(@JsonProperty(required = true) UUID folderId) {
 	}
 
 	/** "folderId" is the ID of a folder, or "root" for the notes in no folder. */
@@ -62,7 +65,8 @@ class NoteController {
 
 	@PatchMapping("/{id}")
 	NoteSummary change(@AuthenticationPrincipal String userId, @PathVariable UUID id, @RequestBody NoteChange change) {
-		return notes.change(userId, id, change.title(), change.content(), change.pinned());
+		return notes.change(userId, id, change.title(), change.content(), change.pinned(),
+				change.version());
 	}
 
 	/** Its own address, because in a change "no folder" and "not mentioned" look the same. */

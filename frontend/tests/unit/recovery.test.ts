@@ -9,6 +9,7 @@ const note: Note = {
   content: "C",
   pinned: false,
   folderId: "f5",
+  version: 3,
   createdAt: "2025-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 }
@@ -18,6 +19,7 @@ const draft: LeftoverDraft = {
   text: { title: "Mine", content: "C" },
   changed: ["title"],
   folder: "f4",
+  version: 3,
   writtenAt: 2,
 }
 const plan = (drafts: LeftoverDraft[], found: Note | null, edited = false) =>
@@ -27,6 +29,26 @@ it("offers to restore, and says where the note is now", () => {
   expect(plan([draft], note).offer).toMatchObject([
     { kind: "restore", folder: "f5" },
   ])
+})
+it("asks when the note was changed since the draft was written", () => {
+  const theirs = { ...note, title: "Theirs", version: 4 }
+  expect(plan([draft], theirs).offer).toEqual([
+    {
+      key: "k1",
+      noteId: "n1",
+      kind: "conflict",
+      text: draft.text,
+      // The other device can have changed the part that was not changed here.
+      changed: ["title", "content"],
+      folder: "f5",
+      version: 4,
+      theirs,
+    },
+  ])
+})
+it("asks if a draft from an older Scribe has no version", () => {
+  const old = { ...draft, version: undefined }
+  expect(plan([old], note).offer).toMatchObject([{ kind: "conflict" }])
 })
 it("offers a copy when the note was edited in this tab", () => {
   expect(plan([draft], note, true).offer).toMatchObject([{ kind: "copy" }])
@@ -61,6 +83,6 @@ it("does not decide about a note that could not be loaded", () => {
   })
 })
 it("does not offer text that is already saved", () => {
-  const saved = { ...note, title: "Mine", updatedAt: "2026-01-02T00:00:00Z" }
+  const saved = { ...note, title: "Mine", version: 4 }
   expect(plan([draft], saved)).toEqual({ offer: [], alreadySaved: ["k1"] })
 })

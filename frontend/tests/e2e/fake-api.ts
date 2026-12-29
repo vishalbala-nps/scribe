@@ -25,6 +25,8 @@ interface Match {
 interface Rule extends Match {
   hold: boolean
   fail: boolean
+  /** Does what was asked, but the answer never arrives. */
+  lose?: "error" | "offline"
 }
 
 /** Behaves like the API in ../server. */
@@ -63,6 +65,7 @@ export class FakeApi {
       content: "",
       folderId: null,
       pinned: false,
+      version: 0,
       createdAt: time,
       updatedAt: time,
       ...values,
@@ -77,7 +80,16 @@ export class FakeApi {
     [...this.notes.values()].filter((note) => note.owner === owner)
   /** What another device does. */
   changeElsewhere(id: string, values: Partial<Note>) {
-    Object.assign(this.notes.get(id)!, values, { updatedAt: this.now() })
+    this.change(this.notes.get(id)!, values)
+  }
+  /** Only a new title or text changes the time and the version. */
+  private change(note: Note, values: Partial<Note>) {
+    const { title = note.title, content = note.content } = values
+    if (title !== note.title || content !== note.content) {
+      note.updatedAt = this.now()
+      note.version++
+    }
+    Object.assign(note, values)
   }
   deleteElsewhere = (id: string) => this.notes.delete(id)
 
@@ -111,6 +123,10 @@ export class FakeApi {
 
   failNext(match: Match) {
     this.rules.push({ ...match, hold: false, fail: true })
+  }
+  /** The next such request works, but the website is not told. */
+  loseNext(match: Match, lose: Rule["lose"]) {
+    this.rules.push({ ...match, hold: false, fail: false, lose })
   }
   /** The next such request waits until release(), and can then fail. */
   holdNext(match: Match, { thenFail = false } = {}) {
@@ -147,8 +163,8 @@ export class FakeApi {
         })
         // The tab can be gone by now. What was saved stays saved.
         .catch(() => {})
-    const refuse = (status: number, code: string) =>
-      answer(status, { status, code, title: "" })
+    const refuse = (status: number, code: string, details?: object) =>
+      answer(status, { status, code, title: "", ...details })
 
     if (this.broken === "offline") return route.abort("connectionrefused")
     const token = request.headers()["authorization"]?.replace("Bearer ", "")
@@ -195,6 +211,8 @@ export class FakeApi {
     }
     this.noteRequests.push(logged)
     const send = (status: number, content?: object) => {
+      if (lose === "offline") return route.abort("connectionreset")
+      if (lose === "error") return refuse(500, "internal_error")
       logged.answer = content && JSON.stringify(content)
       return answer(status, content)
     }
@@ -209,6 +227,7 @@ export class FakeApi {
         (rule.list === undefined || (!id && query?.includes(rule.list)))
     )
     const [rule] = index < 0 ? [] : this.rules.splice(index, 1)
+    const lose = rule?.lose
 
     // A list is answered as it was when it was asked for, even if that takes long.
     if (!id && method === "GET") {
@@ -251,15 +270,20 @@ export class FakeApi {
       return send(204)
     }
     if (method === "PATCH") {
-      const { title, content, pinned } = body ?? {}
+      const { title, content, pinned, version } = body ?? {}
       const text = defined({ title, content })
-      if (Object.keys(text).length > 0) text.updatedAt = this.now()
-      Object.assign(note, text, defined({ pinned }))
+      if (Object.keys(text).length > 0) {
+        if (version === undefined) return refuse(400, "bad_request")
+        if (version !== note.version)
+          return refuse(409, "version_conflict", { note: full(note) })
+      }
+      this.change(note, { ...text, ...defined({ pinned }) })
       return send(200, summary(note))
     }
     if (method === "PUT") {
+      if (body?.folderId === undefined) return refuse(400, "bad_request")
       if (!mine(body?.folderId)) return refuse(404, "not_found")
-      note.folderId = body?.folderId ?? null
+      note.folderId = body.folderId
       return send(200, summary(note))
     }
     return send(200, full(note))
@@ -303,6 +327,7 @@ export class FakeApi {
       return [204, undefined]
     }
     if (method === "PUT") {
+      if (body?.parentId === undefined) return [400, "bad_request"]
       for (let above = parentId; above;) {
         if (above === id) return [422, "folder_cycle"]
         above = this.folders.get(above)!.parentId

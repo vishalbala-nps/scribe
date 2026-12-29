@@ -22,6 +22,7 @@ const saved = () =>
     id: ID,
     updatedAt: "2026-01-01T00:00:00Z",
     folderId: "f1",
+    version: 6,
   })
 
 beforeEach(() => {
@@ -36,13 +37,14 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-it("a save sends only what was changed, and gives the time and folder of the API", async () => {
-  expect(await saveNote(ID, { title: "New" })).toEqual({
+it("a save sends only what was changed, and gives what the API says about it", async () => {
+  expect(await saveNote(ID, { title: "New" }, 5)).toEqual({
     savedAt: "2026-01-01T00:00:00Z",
     folderId: "f1",
+    version: 6,
   })
   expect(requests[0].method).toBe("PATCH")
-  expect(await requests[0].json()).toEqual({ title: "New" })
+  expect(await requests[0].json()).toEqual({ title: "New", version: 5 })
 })
 
 it.each([
@@ -54,27 +56,37 @@ it.each([
   [500, "internal_error", "failed"],
 ])("a save with the answer %i %s is %s", async (status, code, result) => {
   answer = () => problem(status, code)
-  expect(await saveNote(ID, { title: "New" })).toBe(result)
+  expect(await saveNote(ID, { title: "New" }, 5)).toBe(result)
+})
+
+it("a save that is based on an old version gives the note as it is now", async () => {
+  const note = { id: ID, title: "Theirs", version: 6 }
+  answer = () =>
+    Response.json(
+      { status: 409, code: "version_conflict", title: "", note },
+      { status: 409 }
+    )
+  expect(await saveNote(ID, { title: "New" }, 5)).toEqual({ theirs: note })
 })
 
 it("a save without a sign-in is not the same as one without a connection", async () => {
   answer = () => Promise.reject(new TypeError("Failed to fetch"))
-  expect(await saveNote(ID, { title: "New" })).toBe("failed")
+  expect(await saveNote(ID, { title: "New" }, 5)).toBe("failed")
   auth.currentPerson.mockResolvedValue(null)
-  expect(await saveNote(ID, { title: "New" })).toBe("signed-out")
+  expect(await saveNote(ID, { title: "New" }, 5)).toBe("signed-out")
 })
 
 it("the browser finishes small saves after the tab is closed", async () => {
-  await saveNote(ID, { content: "x".repeat(59_000) })
+  await saveNote(ID, { content: "x".repeat(59_000) }, 5)
   // Three bytes for each letter, so more than the browser allows.
-  await saveNote(ID, { content: "€".repeat(21_000) })
+  await saveNote(ID, { content: "€".repeat(21_000) }, 5)
   expect(requests.map((request) => request.keepalive)).toEqual([true, false])
 })
 
 it("a small save that the browser refuses is sent as a normal one", async () => {
   answer = (request) =>
     request.keepalive ? Promise.reject(new TypeError()) : saved()
-  expect(await saveNote(ID, { title: "New" })).toHaveProperty("savedAt")
+  expect(await saveNote(ID, { title: "New" }, 5)).toHaveProperty("savedAt")
   expect(requests.map((request) => request.keepalive)).toEqual([true, false])
 })
 
@@ -121,7 +133,7 @@ it("a request without an answer fails after 30 seconds", async () => {
         signal!.addEventListener("abort", () => reject(signal!.reason))
       )
   )
-  const result = saveNote(ID, { content: "x".repeat(70_000) })
+  const result = saveNote(ID, { content: "x".repeat(70_000) }, 5)
   await vi.waitFor(() => expect(timeout).toHaveBeenCalledWith(30_000))
   abort.abort()
   expect(await result).toBe("failed")

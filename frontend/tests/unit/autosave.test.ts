@@ -6,23 +6,40 @@ import {
   type SaveResult,
 } from "@/lib/autosave/autosave"
 import { DraftStore } from "@/lib/autosave/drafts"
+import type { Note } from "@/lib/data/notes"
 
-const SAVED = { savedAt: "2026-01-02T00:00:00Z", folderId: null }
+const SAVED = { savedAt: "2026-01-02T00:00:00Z", folderId: null, version: 4 }
+/** The answer to an old version: the note as it is now. */
+const changed = (values: Partial<Note>) => ({
+  theirs: {
+    id: "n1",
+    title: "T",
+    content: "C",
+    folderId: "f8",
+    pinned: false,
+    version: 9,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-03T00:00:00Z",
+    ...values,
+  },
+})
 
 /** A save function whose answers the test decides, one call at a time. */
 function setup() {
   const calls: {
     id: string
     patch: NotePatch
+    version: number
     finish: (r: SaveResult | Error) => Promise<void>
   }[] = []
   const drafts = new DraftStore("user")
   const autosave = new Autosave(
-    (id, patch) =>
+    (id, patch, version) =>
       new Promise((resolve, reject) => {
         calls.push({
           id,
           patch,
+          version,
           finish: async (r) => {
             if (r instanceof Error) reject(r)
             else resolve(r)
@@ -33,10 +50,14 @@ function setup() {
     drafts
   )
   /** What a new tab would find after this one is gone. */
-  const leftovers = async () =>
-    (await new DraftStore("user").claimLeftovers()).drafts
+  const leftovers = () => new DraftStore("user").leftovers()
   const type = (id: string, patch: NotePatch) =>
-    autosave.edit(id, patch, { title: "T", content: "C", folder: "f7" })
+    autosave.edit(id, patch, {
+      title: "T",
+      content: "C",
+      folder: "f7",
+      version: 3,
+    })
   return { autosave, calls, leftovers, type }
 }
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
@@ -188,14 +209,14 @@ describe("text that is too long", () => {
     autosave.retryNow()
     await wait(60_000)
     expect(calls).toHaveLength(1)
-    expect(await leftovers()).toMatchObject([{ text: { content: "long" } }])
+    expect(leftovers()).toMatchObject([{ text: { content: "long" } }])
 
     type("n1", { content: "short" })
     await wait(2000)
     expect(calls[1].patch).toEqual({ content: "short" })
     await calls[1].finish(SAVED)
     expect(autosave.statusOf("n1")).toBe("saved")
-    expect(await leftovers()).toEqual([])
+    expect(leftovers()).toEqual([])
   })
 })
 
@@ -220,6 +241,175 @@ describe("what others can see", () => {
     type("n1", { title: "ab" })
     await calls[0].finish(SAVED)
     expect(saved).toHaveBeenCalledExactlyOnceWith("n1", { title: "a" }, SAVED)
+  })
+})
+
+describe("versions", () => {
+  it("sends the version that the text is based on, and then the one of each answer", async () => {
+    const { calls, type } = setup()
+    type("n1", { title: "a" })
+    await wait(2000)
+    type("n1", { title: "ab" })
+    await calls[0].finish(SAVED)
+    await wait(2000)
+    expect(calls.map((call) => call.version)).toEqual([3, 4])
+  })
+
+  it("keeps the version while a save fails", async () => {
+    const { calls, type } = setup()
+    type("n1", { title: "a" })
+    await wait(2000)
+    await calls[0].finish("failed")
+    await wait(2000)
+    expect(calls.map((call) => call.version)).toEqual([3, 3])
+  })
+
+  it("does not ask if only the answer to a save got lost", async () => {
+    const { autosave, calls, type } = setup()
+    const saved = vi.fn()
+    autosave.onSaved(saved)
+    type("n1", { title: "a" })
+    await wait(2000)
+    await calls[0].finish("failed")
+    await wait(2000)
+    await calls[1].finish(changed({ title: "a" }))
+    expect(autosave.statusOf("n1")).toBe("saved")
+    expect(autosave.conflicts()).toEqual([])
+    expect(calls).toHaveLength(2)
+    expect(saved).toHaveBeenCalledExactlyOnceWith(
+      "n1",
+      { title: "a" },
+      { savedAt: "2026-01-03T00:00:00Z", folderId: "f8", version: 9 }
+    )
+  })
+
+  it("does not ask if text was typed after a save whose answer got lost", async () => {
+    const { autosave, calls, leftovers, type } = setup()
+    type("n1", { title: "a" })
+    await wait(2000)
+    await calls[0].finish("failed")
+    type("n1", { title: "ab" })
+    await wait(2000)
+    await calls[1].finish("failed")
+    type("n1", { title: "abc" })
+    await wait(4000)
+    await calls[2].finish(changed({ title: "a" }))
+    expect(calls[3]).toMatchObject({ patch: { title: "abc" }, version: 9 })
+    expect(leftovers()).toMatchObject([{ version: 9 }])
+    await calls[3].finish(SAVED)
+    expect(autosave.statusOf("n1")).toBe("saved")
+  })
+
+  it("asks if the note has a text that was never sent from here", async () => {
+    const { autosave, calls, type } = setup()
+    const failed = vi.fn()
+    autosave.onFailed(failed)
+    type("n1", { title: "a" })
+    await wait(2000)
+    await calls[0].finish(changed({ title: "theirs" }))
+    expect(autosave.statusOf("n1")).toBe("conflict")
+    expect(autosave.conflicts()).toEqual([
+      {
+        id: "n1",
+        text: { title: "a", content: "C" },
+        theirs: changed({ title: "theirs" }).theirs,
+      },
+    ])
+
+    // Nothing is sent until somebody decides, whatever happens.
+    type("n1", { title: "ab" })
+    autosave.retryNow()
+    autosave.sendBeforeClose()
+    expect(await autosave.flush()).toBe(false)
+    autosave.pause()
+    autosave.resume()
+    await wait(60_000)
+    expect(calls).toHaveLength(1)
+    expect(autosave.conflicts()[0].text.title).toBe("ab")
+    expect(autosave.hasUnsaved()).toBe(true)
+    expect(failed).not.toHaveBeenCalled()
+  })
+
+  it("asks if only the text is another one", async () => {
+    const { autosave, calls, type } = setup()
+    type("n1", { content: "mine" })
+    await wait(2000)
+    await calls[0].finish(changed({ content: "theirs" }))
+    expect(autosave.conflicts()).toHaveLength(1)
+  })
+
+  it("does not ask if the other device has the same text", async () => {
+    const { autosave, calls, type } = setup()
+    type("n1", { title: "a" })
+    await wait(2000)
+    type("n1", { title: "ab" })
+    await calls[0].finish(changed({ title: "ab" }))
+    expect(autosave.conflicts()).toEqual([])
+    await calls[1].finish(SAVED)
+    expect(autosave.statusOf("n1")).toBe("saved")
+  })
+
+  it("asks if the old text came back with another title", async () => {
+    const { autosave, calls, type } = setup()
+    type("n1", { content: "mine" })
+    await wait(2000)
+    await calls[0].finish(changed({ title: "theirs", content: "mine" }))
+    expect(autosave.conflicts()).toHaveLength(1)
+  })
+
+  it("keeping mine sends the whole text for the new version", async () => {
+    const { autosave, calls, type } = setup()
+    type("n1", { title: "a" })
+    await wait(2000)
+    await calls[0].finish(changed({ content: "theirs" }))
+    autosave.keepMine("n1")
+    expect(autosave.conflicts()).toEqual([])
+    expect(calls[1]).toMatchObject({
+      patch: { title: "a", content: "C" },
+      version: 9,
+    })
+    // Meanwhile, it was changed once more.
+    await calls[1].finish(changed({ content: "newer", version: 10 }))
+    expect(autosave.conflicts()[0].theirs.content).toBe("newer")
+    autosave.keepMine("n1")
+    expect(calls[2].version).toBe(10)
+    await calls[2].finish(SAVED)
+    expect(autosave.statusOf("n1")).toBe("saved")
+  })
+
+  it("does not ask the API in circles", async () => {
+    const { calls, type } = setup()
+    type("n1", { title: "a" })
+    await wait(2000)
+    await calls[0].finish("failed")
+    type("n1", { title: "ab" })
+    await wait(2000)
+    await calls[1].finish(changed({ title: "a", version: 3 }))
+    expect(calls).toHaveLength(2)
+    await wait(4000)
+    expect(calls).toHaveLength(3)
+  })
+
+  it("does not ask about text that was sent while the page was closing", async () => {
+    const { autosave, calls, type } = setup()
+    type("n1", { content: "body" })
+    await wait(2000)
+    type("n1", { title: "last words" })
+    autosave.sendBeforeClose()
+    expect(calls[1].version).toBe(3)
+    // The second one was faster, and the page came back.
+    type("n1", { title: "last words, and more" })
+    await calls[0].finish(changed({ title: "last words", content: "body" }))
+    expect(autosave.conflicts()).toEqual([])
+  })
+
+  it("keeps a conflict in the draft, with the version of the text", async () => {
+    const { autosave, calls, leftovers, type } = setup()
+    type("n1", { title: "a" })
+    await wait(2000)
+    await calls[0].finish(changed({ title: "theirs" }))
+    autosave.pause()
+    expect(leftovers()).toMatchObject([{ text: { title: "a" }, version: 3 }])
   })
 })
 
@@ -265,17 +455,18 @@ describe("drafts", () => {
     const { calls, leftovers, type } = setup()
     type("n1", { title: "a" })
     await wait(250)
-    expect(await leftovers()).toMatchObject([
+    expect(leftovers()).toMatchObject([
       {
         noteId: "n1",
         text: { title: "a", content: "C" },
         changed: ["title"],
         folder: "f7",
+        version: 3,
       },
     ])
     await wait(2000)
     await calls[0].finish(SAVED)
-    expect(await leftovers()).toEqual([])
+    expect(leftovers()).toEqual([])
   })
 
   it("keeps the draft when the session has ended", async () => {
@@ -284,7 +475,7 @@ describe("drafts", () => {
     await wait(2000)
     await calls[0].finish("signed-out")
     autosave.pause()
-    expect(await leftovers()).toHaveLength(1)
+    expect(leftovers()).toHaveLength(1)
   })
 
   it("forgets dropped notes, even if their save is still under way", async () => {
@@ -296,7 +487,7 @@ describe("drafts", () => {
     await wait(60_000)
     expect(calls).toHaveLength(1)
     expect(autosave.hasUnsaved()).toBe(false)
-    expect(await leftovers()).toEqual([])
+    expect(leftovers()).toEqual([])
   })
 
   it("clears only this user's drafts", async () => {
@@ -306,15 +497,14 @@ describe("drafts", () => {
       text: { title: "", content: "" },
       changed: [],
       folder: null,
+      version: 0,
       writtenAt: 0,
     })
     type("n1", { title: "a" })
     autosave.writeDrafts()
     autosave.dropAll()
-    expect(await leftovers()).toEqual([])
-    expect(
-      (await new DraftStore("other").claimLeftovers()).drafts
-    ).toHaveLength(1)
+    expect(leftovers()).toEqual([])
+    expect(new DraftStore("other").leftovers()).toHaveLength(1)
   })
 
   it("still saves when storage is full or blocked", async () => {
@@ -325,6 +515,25 @@ describe("drafts", () => {
     type("n1", { title: "a" })
     await wait(2000)
     expect(calls).toHaveLength(1)
+  })
+
+  it("writes them at once when the page closes or another tab continues", () => {
+    for (const leave of ["sendBeforeClose", "pause"] as const) {
+      localStorage.clear()
+      const { autosave, leftovers, type } = setup()
+      type("n1", { title: "last letters" })
+      expect(leftovers()).toEqual([])
+      autosave[leave]()
+      expect(leftovers()).toMatchObject([{ text: { title: "last letters" } }])
+    }
+  })
+
+  it("does not offer a page its own drafts", () => {
+    const { autosave, type } = setup()
+    type("n1", { title: "a" })
+    autosave.writeDrafts()
+    expect(autosave.drafts.leftovers()).toEqual([])
+    expect(new DraftStore("user").leftovers()).toHaveLength(1)
   })
 
   it("ignores stored values it does not understand", async () => {

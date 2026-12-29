@@ -38,6 +38,10 @@ const listKey = (filter: NoteFilter) => ["notes", filter] as const
 const NOTES = ["note"]
 const noteKey = (id: string) => [...NOTES, id]
 
+/** Only grows, and only when the title or text changes. */
+const isNewer = (a: { version: number }, b: { version: number }) =>
+  a.version > b.version
+
 const time = (note: { updatedAt: string }) => Date.parse(note.updatedAt)
 let loads = 0
 
@@ -195,10 +199,16 @@ export function useNotes(
 
   useEffect(
     () =>
-      autosave.onSaved((id, patch, { savedAt, folderId }) => {
+      autosave.onSaved((id, patch, { savedAt, folderId, version }) => {
         const note = cached(id)
         if (!note) return
-        const saved = { ...note, ...patch, updatedAt: savedAt, folderId }
+        const saved = {
+          ...note,
+          ...patch,
+          updatedAt: savedAt,
+          folderId,
+          version,
+        }
         client.setQueryData(noteKey(id), saved)
         // Another device can have moved it.
         const reload = folderId !== note.folderId
@@ -217,8 +227,8 @@ export function useNotes(
         const old = cached(id)
         // Never replaces what somebody is typing, or has just saved.
         if (old && autosave.textOf(id)) return old
-        if (old && note && time(old) >= time(note)) {
-          // Stars and moves do not change the time.
+        if (old && note && !isNewer(note, old)) {
+          // Stars and moves do not change the version.
           return { ...old, pinned: note.pinned, folderId: note.folderId }
         }
         return note && { ...note, loaded: ++loads }
@@ -251,21 +261,29 @@ export function useNotes(
     [client, putInList]
   )
 
-  /** Records what somebody types. The editor can call this from an old render. */
+  /**
+   * Records what somebody types. The editor can call this from an old render. The text
+   * is based on the note as it was loaded or saved here, if "version" does not say more.
+   */
   const edit = useCallback(
-    (id: string, patch: NotePatch) => {
+    (id: string, patch: NotePatch, version?: number) => {
       const note = cached(id)
       if (!note) return
       const { title, content, folderId: folder } = note
-      autosave.edit(id, patch, { title, content, folder })
+      autosave.edit(id, patch, {
+        title,
+        content,
+        folder,
+        version: version ?? note.version,
+      })
     },
     [autosave, cached]
   )
 
   /** Like edit(), but shows the text in the editor too. The note must be loaded. */
   const restore = useCallback(
-    (id: string, patch: Partial<NoteText>) => {
-      edit(id, patch)
+    (id: string, patch: Partial<NoteText>, version?: number) => {
+      edit(id, patch, version)
       client.setQueryData<LoadedNote | null>(
         noteKey(id),
         (note) => note && { ...note, loaded: ++loads }
@@ -274,6 +292,23 @@ export function useNotes(
     [client, edit]
   )
 
+  /** Replaces the text on screen with the one of another device. */
+  const takeOver = useCallback(
+    (note: Note) => {
+      const reload = cached(note.id)?.folderId !== note.folderId
+      autosave.drop(note.id)
+      client.setQueryData<LoadedNote>(noteKey(note.id), {
+        ...note,
+        loaded: ++loads,
+      })
+      putInList(summaryOf(note), { reload })
+      if (reload) void reloadFolders(client)
+    },
+    [autosave, cached, client, putInList]
+  )
+
+  // The answers to a star and a move have a version too. It is not kept with the text
+  // here: another device can have changed the text, and that would be overwritten.
   const star = useCallback(
     async (id: string, pinned: boolean) => {
       try {
@@ -333,7 +368,8 @@ export function useNotes(
       for (const id of openedIn(folderIds)) {
         // Typed in the last moment. Saving it finds out that the note is gone, and
         // then the text is offered as a new note.
-        if (autosave.textOf(id)) void autosave.flush(id)
+        if (autosave.statusOf(id) === "conflict") autosave.keepMine(id)
+        else if (autosave.textOf(id)) void autosave.flush(id)
         else {
           autosave.drop(id)
           client.removeQueries({ queryKey: noteKey(id) })
@@ -399,6 +435,7 @@ export function useNotes(
     create,
     edit,
     restore,
+    takeOver,
     star,
     move,
     remove,
@@ -427,7 +464,7 @@ export function useOpenNote(
 
   // The list can show that the note was changed on another device.
   const inList = notes.items.find((n) => n.id === id)
-  const isOld = !!data && !!inList && time(inList) > time(data)
+  const isOld = !!data && !!inList && isNewer(inList, data)
   useEffect(() => {
     if (isOld && id && !autosave.textOf(id)) void refetch()
   }, [isOld, id, autosave, refetch])

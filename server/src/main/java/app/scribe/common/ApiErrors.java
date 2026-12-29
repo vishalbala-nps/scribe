@@ -1,6 +1,7 @@
 package app.scribe.common;
 
 import java.util.Locale;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -27,7 +28,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 	/** Errors that our own code reports on purpose. */
 	@ExceptionHandler(ApiException.class)
 	ResponseEntity<Object> expected(ApiException error) {
-		return answer(error.getStatus(), error.getCode(), new HttpHeaders());
+		return answer(error.getStatus(), error.getCode(), error.getDetails(), new HttpHeaders());
 	}
 
 	/** No token, or a bad one. SecurityConfig passes these on. */
@@ -62,7 +63,13 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 	}
 
 	private static ResponseEntity<Object> answer(HttpStatus status, String code, HttpHeaders headers) {
+		return answer(status, code, Map.of(), headers);
+	}
+
+	private static ResponseEntity<Object> answer(HttpStatus status, String code, Map<String, Object> details,
+			HttpHeaders headers) {
 		ProblemDetail problem = ProblemDetail.forStatus(status);
+		details.forEach(problem::setProperty);
 		problem.setProperty("code", code);
 		var answer = ResponseEntity.status(status).headers(headers);
 		if (status == HttpStatus.UNAUTHORIZED) {

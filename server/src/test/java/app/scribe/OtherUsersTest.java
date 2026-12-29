@@ -30,12 +30,15 @@ class OtherUsersTest extends ApiTest {
 	/** Every address with an ID, and a body that would work for the owner. */
 	private static final Map<String, String> ADDRESSES = Map.of(
 			"GET /api/v1/notes/{id}", "",
-			"PATCH /api/v1/notes/{id}", "{\"title\":\"Stolen\",\"content\":\"Stolen\",\"pinned\":true}",
+			"PATCH /api/v1/notes/{id}", "{\"title\":\"Stolen\",\"content\":\"Stolen\",\"pinned\":true,\"version\":0}",
 			"PUT /api/v1/notes/{id}/folder", "{\"folderId\":null}",
 			"DELETE /api/v1/notes/{id}", "",
 			"PATCH /api/v1/folders/{id}", "{\"name\":\"Stolen\"}",
 			"PUT /api/v1/folders/{id}/parent", "{\"parentId\":null}",
 			"DELETE /api/v1/folders/{id}", "");
+
+	@Autowired
+	private NoteRepository notes;
 
 	@Autowired
 	@Qualifier("requestMappingHandlerMapping")
@@ -78,6 +81,38 @@ class OtherUsersTest extends ApiTest {
 		assertThat(stored(note.getId())).usingRecursiveComparison().ignoringFields("owner", "folder").isEqualTo(note);
 		Folder stored = transaction.execute(status -> entities.find(Folder.class, folder.getId()));
 		assertThat(stored).usingRecursiveComparison().ignoringFields("owner", "parent").isEqualTo(folder);
+	}
+
+	/** The answer "conflict" would show that the note exists, and what is in it. */
+	@Test
+	void anotherUsersNoteIsNeverAConflict() throws Exception {
+		Note note = newNote(newUser(), null, "Private", NOW);
+		User ben = newUser();
+
+		for (int version : new int[] {0, 1, -1}) {
+			ask(ben, HttpMethod.PATCH, "/api/v1/notes/" + note.getId(), "{\"title\":\"Mine\",\"version\":" + version + "}")
+					.andExpect(status().isNotFound())
+					.andExpect(jsonPath("$.code").value("not_found"))
+					.andExpect(jsonPath("$.note").doesNotExist());
+		}
+	}
+
+	/** In a request, the answer 404 would undo such a change. This looks at the commands alone. */
+	@Test
+	void theCommandsForAStarAndAMoveNeedTheRightUser() {
+		User anna = newUser();
+		Folder folder = newFolder(anna, "Private");
+		Note note = newNote(anna, folder.getId(), "Private", NOW);
+		String ben = newUser().getId();
+
+		transaction.executeWithoutResult(status -> {
+			notes.star(note.getId(), ben, true);
+			notes.move(note.getId(), ben, null);
+		});
+
+		Note stored = stored(note.getId());
+		assertThat(stored.isPinned()).isFalse();
+		assertThat(stored.getFolderId()).isEqualTo(folder.getId());
 	}
 
 	@Test

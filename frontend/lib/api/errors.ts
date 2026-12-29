@@ -1,3 +1,5 @@
+import type { components } from "./schema"
+
 export type ApiProblem =
   | "not-found"
   | "conflict"
@@ -12,7 +14,11 @@ export type ApiProblem =
 
 /** A request to the API that did not work. "problem" says what to do about it. */
 export class ApiError extends Error {
-  constructor(readonly problem: ApiProblem) {
+  constructor(
+    readonly problem: ApiProblem,
+    /** After a "conflict" about the text of a note: the note as it is now. */
+    readonly note?: components["schemas"]["FullNote"]
+  ) {
     super(problem)
   }
 }

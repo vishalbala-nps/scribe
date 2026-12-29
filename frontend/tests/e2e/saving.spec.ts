@@ -271,6 +271,7 @@ test("of two drafts of a note, only the newest can replace its text", async ({
             text: { title, content: "a" },
             changed: ["title"],
             folder: null,
+            version: 0,
             writtenAt,
           })
         )

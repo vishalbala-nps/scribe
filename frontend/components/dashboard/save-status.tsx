@@ -34,6 +34,13 @@ export function SaveStatus({
       </span>
     )
   }
+  if (status === "conflict") {
+    return (
+      <span className="text-xs text-destructive" role="status">
+        Not saved
+      </span>
+    )
+  }
   if (status === "too-long") {
     return (
       <span className="text-xs text-destructive" role="status">

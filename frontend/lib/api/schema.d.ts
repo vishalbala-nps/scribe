@@ -534,6 +534,7 @@ export interface paths {
         };
         options?: never;
         head?: never;
+        /** @description A title or text needs the version that it is based on. */
         patch: {
             parameters: {
                 query?: never;
@@ -556,6 +557,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["NoteSummary"];
+                    };
+                };
+                /** @description The title or text was changed since that version. "note" is the note as it is now. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["VersionConflict"];
                     };
                 };
                 /** @description An error */
@@ -656,6 +666,8 @@ export interface components {
             title: string;
             /** Format: date-time */
             updatedAt: string;
+            /** Format: int64 */
+            version: number;
         };
         Me: {
             id: string;
@@ -686,6 +698,8 @@ export interface components {
             content?: string;
             pinned?: boolean;
             title?: string;
+            /** Format: int64 */
+            version?: number;
         };
         NotePage: {
             hasMore: boolean;
@@ -703,6 +717,14 @@ export interface components {
             title: string;
             /** Format: date-time */
             updatedAt: string;
+            /** Format: int64 */
+            version: number;
+        };
+        VersionConflict: {
+            code: string;
+            note: components["schemas"]["FullNote"];
+            status: number;
+            title: string;
         };
     };
     responses: never;

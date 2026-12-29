@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react"
 import { toast } from "sonner"
+import { ConflictDialog } from "@/components/dashboard/conflict-dialog"
 import { RecoveryDialog } from "@/components/dashboard/recovery-dialog"
 import type { Autosave } from "@/lib/autosave/autosave"
 import { planRecovery, type RecoveryItem } from "@/lib/autosave/recovery"
@@ -27,9 +28,9 @@ export function DraftRecovery({
   const loadNote = useEffectEvent(load)
 
   useEffect(() => {
-    const claim = autosave.drafts.claimLeftovers()
     let unmounted = false
-    void claim.then(async ({ drafts }) => {
+    async function look() {
+      const drafts = autosave.drafts.leftovers()
       const notes = new Map<string, Note | null>()
       const ids = new Set(drafts.map((draft) => draft.noteId))
       await Promise.all(
@@ -50,10 +51,10 @@ export function DraftRecovery({
       const plan = planRecovery(drafts, notes, isEdited)
       plan.alreadySaved.forEach((key) => autosave.drafts.removeKey(key))
       setOffer(plan.offer)
-    })
+    }
+    void look()
     return () => {
       unmounted = true
-      void claim.then(({ release }) => release())
     }
   }, [autosave])
 
@@ -65,15 +66,35 @@ export function DraftRecovery({
     setIndex((i) => i + 1)
   }
 
+  const position =
+    offer.length > 1 ? `${index + 1} of ${offer.length}` : undefined
+  if (item.kind === "conflict") {
+    return (
+      <ConflictDialog
+        key={item.key}
+        isDraft
+        mine={item.text}
+        theirs={item.theirs}
+        location={locationOf(item.folder)}
+        position={position}
+        onCopy={async () => {
+          if (await onSaveAsNew(item)) done()
+        }}
+        onUseTheirs={done}
+        onKeepMine={() => {
+          onRestore(item)
+          done()
+        }}
+      />
+    )
+  }
   return (
     <RecoveryDialog
       key={item.key}
       kind={item.kind}
       text={item.text}
       location={locationOf(item.folder)}
-      position={
-        offer.length > 1 ? `${index + 1} of ${offer.length}` : undefined
-      }
+      position={position}
       onKeep={async () => {
         if (item.kind === "restore") onRestore(item)
         else if (!(await onSaveAsNew(item))) return

@@ -3,6 +3,7 @@ import { PanelLeft } from "lucide-react"
 import { useTheme } from "next-themes"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast, Toaster } from "sonner"
+import { ConflictDialog } from "@/components/dashboard/conflict-dialog"
 import { DeleteNoteDialog } from "@/components/dashboard/delete-note-dialog"
 import { DraftRecovery } from "@/components/dashboard/draft-recovery"
 import {
@@ -341,16 +342,20 @@ function Panels({ person, onAutosave }: Props) {
     return path.map(({ name }) => name).join(" › ")
   }
 
-  function restoreDraft({ noteId, text, changed }: RecoveryItem) {
+  function restoreDraft({ noteId, text, changed, version }: RecoveryItem) {
     const patch: Partial<NoteText> = {}
     for (const part of changed) patch[part] = text[part]
-    notes.restore(noteId, patch)
+    notes.restore(noteId, patch, version)
     // This tab's own copy has to exist before the old draft is removed.
     autosave.writeDrafts()
     void autosave.flush(noteId)
   }
 
   const missing = autosave.missing().find((note) => note.id !== busyId)
+  // One question at a time.
+  const conflict = missing
+    ? undefined
+    : autosave.conflicts().find((note) => note.id !== busyId)
   function forgetMissing(id: string) {
     notes.forget(id)
     if (noteId === id) {
@@ -465,6 +470,21 @@ function Panels({ person, onAutosave }: Props) {
             if (id !== null) notes.forget(missing.id)
           }}
           onDiscard={() => forgetMissing(missing.id)}
+        />
+      )}
+      {conflict && (
+        <ConflictDialog
+          key={`${conflict.id} ${conflict.theirs.version}`}
+          mine={conflict.text}
+          theirs={conflict.theirs}
+          location={locationOf(conflict.theirs.folderId)}
+          onCopy={async () => {
+            const { text, theirs } = conflict
+            const id = await createNote(text, theirs.folderId)
+            if (id !== null) notes.takeOver(theirs)
+          }}
+          onUseTheirs={() => notes.takeOver(conflict.theirs)}
+          onKeepMine={() => autosave.keepMine(conflict.id)}
         />
       )}
       {asking && (

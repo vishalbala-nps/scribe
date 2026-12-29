@@ -30,11 +30,13 @@ A simple, fast notes app to capture ideas and stay organized — from any device
 * `web/` — the website. Run all `npm` commands here.
 * `frontend/` — the new website, which uses the API in `server/` and will replace `web/`. So far it has the public pages, the sign-in with Firebase and the dashboard with notes: write, star and delete them, save while typing, and offer text again that was not saved. Notes can be put into nested folders, from a menu or by dragging. Search, import and export come next. It has the same `npm` commands as `web/`.
   A new note has the shortcut ⌘⌥N on a Mac and Ctrl+Alt+N elsewhere.
+  If a note was changed on two devices, it shows both texts and asks which one to keep.
   Its settings are in `frontend/.env`, which Git ignores. Copy `.env.example` and fill in the address of the API and the values from Firebase → Project settings → General → Your apps. In Firebase → Authentication, turn on Email/Password and Google.
   The browser tests (`npm run test:e2e`) use Firebase's emulator and a fake API on your own computer, with their own settings.
   `npm run api:types` writes the types of the API again when `server/openapi.json` changes.
 * `server/` — the new API, in Java 17 with Spring Boot. It stores the notes. Only the new website uses it. Each request needs the Firebase token of a person with a confirmed email (`Authorization: Bearer ...`), and the first one creates the user. `GET /api/v1/me` shows the ID of the user. `POST /api/v1/account/sign-out-everywhere` signs the person out on all devices: the API remembers the time and refuses all older sign-ins. `DELETE /api/v1/account` deletes the person here and at Firebase, with all notes and folders.
   The notes are at `/api/v1/notes`: list (`page`, `limit`, `folderId`, `pinned`, and `q` to search), create, open, change, move to a folder and delete.
+  Every note has a `version`, which grows with each new title or text. Send it along when you change one of them. If the note has another version by now, the answer is 409 with the current note, and nothing is saved.
   The folders are at `/api/v1/folders`: list with the number of notes, create, rename, move into another folder and delete with everything inside.
   `GET /api/v1/export` gives all notes as a zip of `.md` files.
   `./start.sh` also starts Swagger UI at `http://localhost:8080/swagger-ui.html`, a page to try all addresses. It is off unless `SCRIBE_SWAGGER_UI` is `true`.

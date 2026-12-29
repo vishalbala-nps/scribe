@@ -1,4 +1,5 @@
 import type { DraftStore, NoteText } from "@/lib/autosave/drafts"
+import type { Note } from "@/lib/data/notes"
 
 export type NotePatch = Partial<NoteText>
 
@@ -9,20 +10,48 @@ export type NotePatch = Partial<NoteText>
  */
 export type SaveProblem = "failed" | "missing" | "signed-out" | "too-long"
 
-/** What the API answered: the time of this save, and the folder the note is in. */
+/** What the API answered about the note after this save. */
 export interface Saved {
   savedAt: string
   folderId: string | null
+  /** The version that the text has now. The next save is based on it. */
+  version: number
 }
-export type SaveResult = Saved | SaveProblem
+/** Nothing was saved, because the text has another version by now. */
+export interface Refused {
+  /** The note as it is now. */
+  theirs: Note
+}
+export type SaveResult = Saved | Refused | SaveProblem
 
-export type SaveNote = (id: string, patch: NotePatch) => Promise<SaveResult>
+export type SaveNote = (
+  id: string,
+  patch: NotePatch,
+  version: number
+) => Promise<SaveResult>
 
-export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | SaveProblem
+/** conflict: another device changed the text, and only the person can decide. */
+type Problem = SaveProblem | "conflict"
+
+export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | Problem
+
+/** A note with two texts: the one on screen here, and the one of another device. */
+export interface Conflict {
+  id: string
+  text: NoteText
+  theirs: Note
+}
 
 /** Trying again by itself can help. */
-const canRetry = (problem: SaveProblem | null) =>
+const canRetry = (problem: Problem | null) =>
   problem === "failed" || problem === "signed-out"
+
+/** Nothing is sent before the person has decided. */
+const mustAsk = (problem: Problem | null) =>
+  problem === "missing" || problem === "conflict"
+
+const isSame = (a: NoteText, b: NoteText) =>
+  a.title === b.title && a.content === b.content
 
 type SavedListener = (id: string, patch: NotePatch, saved: Saved) => void
 type FailedListener = (problem: "failed" | "too-long") => void
@@ -31,12 +60,23 @@ const TYPING_DELAY = 2000
 const FIRST_RETRY_DELAY = 2000
 const MAX_RETRY_DELAY = 30_000
 const DRAFT_DELAY = 250
+/** How many texts without a confirmed save are remembered. */
+const MAX_SENT = 5
 
 interface Entry {
   /** The whole text on screen. */
   text: NoteText
   /** The folder the note was in when the edits began. */
   folder: string | null
+  /** The version that the text is based on. Only comes from the API with a text. */
+  version: number
+  /**
+   * The texts sent since the last confirmed save, the newest last. If the answer to
+   * one of them got lost, its text shows that the new version is from here.
+   */
+  sent: NoteText[]
+  /** The note of another device, while the problem is "conflict". */
+  theirs: Note | null
   /** Edits that are not being sent yet. */
   pending: NotePatch | null
   /** Edits in the save that is under way. */
@@ -47,7 +87,7 @@ interface Entry {
   sendNext: boolean
   timer: ReturnType<typeof setTimeout> | null
   failures: number
-  problem: SaveProblem | null
+  problem: Problem | null
 }
 
 /**
@@ -55,6 +95,7 @@ interface Entry {
  * - Edits are kept per note, so they can never reach another note.
  * - One save per note at a time, so an old save cannot undo a newer one.
  * - A failed save keeps its edits under any newer ones, and is tried again.
+ * - Text of another device is never replaced without asking.
  */
 export class Autosave {
   private entries = new Map<string, Entry>()
@@ -76,13 +117,16 @@ export class Autosave {
   edit(
     id: string,
     patch: NotePatch,
-    current: NoteText & { folder: string | null }
+    current: NoteText & { folder: string | null; version: number }
   ) {
     let entry = this.entries.get(id)
     if (!entry) {
       entry = {
         text: { title: current.title, content: current.content },
         folder: current.folder,
+        version: current.version,
+        sent: [],
+        theirs: null,
         pending: null,
         sending: null,
         running: null,
@@ -126,11 +170,11 @@ export class Autosave {
       if (!entry) return true
       const failures = entry.failures
       if (entry.running) await entry.running
-      else if (entry.problem === "missing") return false
+      else if (mustAsk(entry.problem)) return false
       else await this.send(id, entry)
       if (
         this.entries.get(id) === entry &&
-        (entry.failures > failures || entry.problem === "missing")
+        (entry.failures > failures || mustAsk(entry.problem))
       ) {
         return false
       }
@@ -146,15 +190,18 @@ export class Autosave {
 
   /**
    * For when the page is going away. Edits made during a save cannot wait for
-   * it to finish, so they are sent at once, together with those being saved.
+   * it to finish, so they are sent at once, together with those being saved. If
+   * the API has already finished that save, it refuses them because of their old
+   * version. The draft still has them.
    */
   sendBeforeClose() {
     this.writeDrafts()
     for (const [id, entry] of this.entries) {
-      if (entry.problem === "missing" || !entry.pending) continue
+      if (mustAsk(entry.problem) || !entry.pending) continue
       if (entry.sending) {
         const patch = { ...entry.sending, ...entry.pending }
-        void this.saveNote(id, patch).catch(() => {})
+        this.remember(entry)
+        void this.saveNote(id, patch, entry.version).catch(() => {})
       } else {
         void this.send(id, entry)
       }
@@ -176,19 +223,58 @@ export class Autosave {
     return entry.running
   }
 
+  private remember({ sent, text }: Entry) {
+    sent.push(text)
+    if (sent.length > MAX_SENT) sent.shift()
+  }
+
   private async sendAndSettle(id: string, entry: Entry, patch: NotePatch) {
-    let result: SaveResult
+    const { text, version } = entry
+    this.remember(entry)
+    let answer: SaveResult
     try {
-      result = await this.saveNote(id, patch)
+      answer = await this.saveNote(id, patch, version)
     } catch {
-      result = "failed"
+      answer = "failed"
     }
     entry.running = null
     entry.sending = null
     // The note was deleted or its edits were discarded during the save.
     if (this.entries.get(id) !== entry) return
 
+    let result: Saved | Problem
+    if (typeof answer === "object" && "theirs" in answer) {
+      const { theirs } = answer
+      if (isSame(theirs, text)) {
+        // It was saved before, and only the answer got lost.
+        result = {
+          savedAt: theirs.updatedAt,
+          folderId: theirs.folderId,
+          version: theirs.version,
+        }
+      } else if ([...entry.sent, entry.text].some((t) => isSame(theirs, t))) {
+        // The same, and more was typed since. That is based on this version.
+        if (theirs.version !== version) {
+          entry.version = theirs.version
+          entry.problem = null
+          entry.pending = { ...patch, ...entry.pending }
+          entry.sendNext = false
+          this.writeDrafts()
+          void this.send(id, entry)
+          return
+        }
+        result = "failed"
+      } else {
+        entry.theirs = theirs
+        result = "conflict"
+      }
+    } else {
+      result = answer
+    }
+
     if (typeof result === "object") {
+      entry.version = result.version
+      entry.sent = []
       entry.failures = 0
       entry.problem = null
       if (!entry.pending) {
@@ -203,7 +289,8 @@ export class Autosave {
         listener(id, patch, result)
       }
     } else {
-      const isNew = entry.problem !== result
+      const problem = result
+      const isNew = entry.problem !== problem
       const editedMeanwhile = entry.pending !== null
       entry.pending = { ...patch, ...entry.pending }
       entry.failures++
@@ -217,15 +304,32 @@ export class Autosave {
         this.schedule(id, entry, TYPING_DELAY)
       }
       if (
-        (result === "failed" && entry.failures === 1) ||
-        (result === "too-long" && isNew)
+        (problem === "failed" && entry.failures === 1) ||
+        (problem === "too-long" && isNew)
       ) {
-        this.failedListeners.forEach((listener) => listener(result))
+        this.failedListeners.forEach((listener) => listener(problem))
       }
     }
     entry.sendNext = false
     this.writeDrafts()
     this.changed()
+  }
+
+  /**
+   * The person wants the text on screen instead of the one of the other device. If
+   * that was changed once more, the API refuses this too, and they are asked again.
+   */
+  keepMine(id: string) {
+    const entry = this.entries.get(id)
+    if (!entry?.theirs) return
+    entry.version = entry.theirs.version
+    entry.theirs = null
+    entry.sent = []
+    entry.failures = 0
+    entry.problem = null
+    entry.pending = entry.text
+    this.writeDrafts()
+    void this.send(id, entry)
   }
 
   private schedule(id: string, entry: Entry, delay: number) {
@@ -297,6 +401,13 @@ export class Autosave {
       .map(([id, { text, folder }]) => ({ id, text, folder }))
   }
 
+  /** Notes whose text was changed here and on another device. */
+  conflicts(): Conflict[] {
+    return [...this.entries].flatMap(([id, { text, theirs }]) =>
+      theirs ? [{ id, text, theirs }] : []
+    )
+  }
+
   private writeDraftsSoon() {
     this.draftTimer ??= setTimeout(() => this.writeDrafts(), DRAFT_DELAY)
   }
@@ -306,12 +417,13 @@ export class Autosave {
     if (this.draftTimer) clearTimeout(this.draftTimer)
     this.draftTimer = null
     const writtenAt = Date.now()
-    for (const [id, { sending, pending, text, folder }] of this.entries) {
+    for (const [id, entry] of this.entries) {
+      const { sending, pending, text, folder, version } = entry
       const changed = Object.keys({
         ...sending,
         ...pending,
       }) as (keyof NoteText)[]
-      this.drafts.write(id, { text, changed, folder, writtenAt })
+      this.drafts.write(id, { text, changed, folder, version, writtenAt })
     }
     for (const id of this.savedIds) this.drafts.remove(id)
   }
@@ -320,8 +432,6 @@ export class Autosave {
   pause() {
     this.paused = true
     this.writeDrafts()
-    // From now on, a new page may offer these drafts.
-    this.drafts.close()
     for (const entry of this.entries.values()) {
       if (entry.timer) clearTimeout(entry.timer)
       entry.timer = null
@@ -330,9 +440,8 @@ export class Autosave {
 
   resume() {
     this.paused = false
-    this.drafts.open()
     for (const [id, entry] of this.entries) {
-      if (entry.pending && !entry.running && entry.problem !== "missing") {
+      if (entry.pending && !entry.running && !mustAsk(entry.problem)) {
         this.schedule(id, entry, TYPING_DELAY)
       }
     }

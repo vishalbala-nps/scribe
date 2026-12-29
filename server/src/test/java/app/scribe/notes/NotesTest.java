@@ -1,6 +1,7 @@
 package app.scribe.notes;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpMethod.DELETE;
 import static org.springframework.http.HttpMethod.GET;
 import static org.springframework.http.HttpMethod.PATCH;
@@ -19,12 +20,18 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.json.JsonMapper;
 
 class NotesTest extends ApiTest {
@@ -62,7 +69,8 @@ class NotesTest extends ApiTest {
 				.andExpect(jsonPath("$.content").value("# Hi\n\"you\""))
 				.andExpect(jsonPath("$.folderId").value(work.getId().toString()))
 				.andExpect(jsonPath("$.pinned").value(false))
-				.andExpect(jsonPath("$.length()").value(7))
+				.andExpect(jsonPath("$.version").value(0))
+				.andExpect(jsonPath("$.length()").value(8))
 				.andReturn().getResponse().getContentAsString();
 
 		String createdAt = JsonPath.read(created, "$.createdAt");
@@ -94,6 +102,7 @@ class NotesTest extends ApiTest {
 		assertThat(id).isNotEqualTo(wanted);
 		assertThat(note.getOwnerId()).isEqualTo(anna.getId());
 		assertThat(note.getCreatedAt()).isAfter(NOW);
+		assertThat(note.getVersion()).isZero();
 	}
 
 	@Test
@@ -112,7 +121,7 @@ class NotesTest extends ApiTest {
 		String tooLong = json(new Text("é".repeat(501), null));
 		ask(anna, POST, NOTES, tooLong)
 				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("title_too_long"));
-		ask(anna, PATCH, NOTES + "/" + id, tooLong)
+		change(id, 0, "é".repeat(501), null)
 				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("title_too_long"));
 		assertThat(stored(id).getTitle()).hasSize(500);
 	}
@@ -127,7 +136,7 @@ class NotesTest extends ApiTest {
 		String tooLong = json(new Text(null, longest + "x"));
 		ask(anna, POST, NOTES, tooLong)
 				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("content_too_long"));
-		ask(anna, PATCH, NOTES + "/" + id, tooLong)
+		change(id, 0, null, longest + "x")
 				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("content_too_long"));
 		assertThat(stored(id).getContent()).isEqualTo(longest);
 		assertThat(JsonPath.<String>read(list(""), "$.items[0].preview")).isEqualTo(longest.substring(0, 200));
@@ -142,21 +151,30 @@ class NotesTest extends ApiTest {
 	private record Text(String title, String content) {
 	}
 
+	private record Change(String title, String content, long version) {
+	}
+
+	/** What a person types who last saw this version. Leaves out what is null. */
+	private ResultActions change(UUID id, long version, String title, String content) throws Exception {
+		return ask(anna, PATCH, NOTES + "/" + id, json(new Change(title, content, version)));
+	}
+
 	// Change
 
 	@Test
 	void onlyWhatIsSentChanges() throws Exception {
 		Note note = newNote(anna, null, "Old", NOW);
-		String address = NOTES + "/" + note.getId();
 
-		ask(anna, PATCH, address, "{\"title\":\"New\"}")
+		change(note.getId(), 0, "New", null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.title").value("New"))
 				.andExpect(jsonPath("$.preview").value("Text of Old"))
 				.andExpect(jsonPath("$.content").doesNotExist())
-				.andExpect(jsonPath("$.length()").value(7));
-		ask(anna, PATCH, address, "{\"content\":\"\"}")
+				.andExpect(jsonPath("$.version").value(1))
+				.andExpect(jsonPath("$.length()").value(8));
+		change(note.getId(), 1, null, "")
 				.andExpect(jsonPath("$.title").value("New"))
+				.andExpect(jsonPath("$.version").value(2))
 				.andExpect(jsonPath("$.preview").value(""));
 
 		Note stored = stored(note.getId());
@@ -167,16 +185,18 @@ class NotesTest extends ApiTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"{}", "{\"pinned\":true}", "{\"title\":\"Same\",\"content\":\"Text of Same\"}"})
+	@ValueSource(strings = {"{}", "{\"pinned\":true}", "{\"title\":\"Same\",\"content\":\"Text of Same\",\"version\":0}"})
 	void withoutNewTextTheTimeStays(String body) throws Exception {
 		Note note = newNote(anna, null, "Same", NOW);
 
 		ask(anna, PATCH, NOTES + "/" + note.getId(), body)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.updatedAt").value(NOW.toString()))
+				.andExpect(jsonPath("$.version").value(0))
 				.andExpect(jsonPath("$.pinned").value(body.contains("pinned")));
 
 		assertThat(stored(note.getId()).getUpdatedAt()).isEqualTo(NOW);
+		assertThat(stored(note.getId()).getVersion()).isZero();
 	}
 
 	@Test
@@ -190,16 +210,140 @@ class NotesTest extends ApiTest {
 	}
 
 	@Test
-	void twoChangesAtTheSameMomentAreBothKept() throws Exception {
+	void aStarOrAMoveNeverGetsInTheWayOfAText() throws Exception {
+		Folder work = newFolder(anna, "Work");
 		for (int round = 0; round < 30; round++) {
 			Note note = newNote(anna, null, "Race", NOW);
 			String address = NOTES + "/" + note.getId();
 
 			assertThat(together(() -> ask(anna, PATCH, address, "{\"pinned\":true}"),
-					() -> ask(anna, PATCH, address, "{\"content\":\"typed\"}"))).containsExactly(200, 200);
+					() -> ask(anna, PUT, address + "/folder", "{\"folderId\":\"" + work.getId() + "\"}"),
+					() -> change(note.getId(), 0, null, "typed"))).containsExactly(200, 200, 200);
 
+			Note stored = stored(note.getId());
+			assertThat(stored.isPinned()).isTrue();
+			assertThat(stored.getFolderId()).isEqualTo(work.getId());
+			assertThat(stored.getContent()).isEqualTo("typed");
+			assertThat(stored.getVersion()).isEqualTo(1);
+		}
+	}
+
+	/** The text was loaded before the star came. Saving it must not bring back the old star. */
+	@Test
+	void aStarThatComesDuringASaveIsKept() throws Exception {
+		Note note = newNote(anna, null, "Race", NOW);
+		var autosave = Executors.newSingleThreadExecutor();
+		try {
+			// The star is set, but its transaction is still open, so the save has to wait.
+			Future<Integer> answer = transaction.execute(status -> {
+				entities.createQuery("update Note n set n.pinned = true where n.id = :id")
+						.setParameter("id", note.getId()).executeUpdate();
+				Future<Integer> saving = autosave.submit(
+						() -> change(note.getId(), 0, null, "typed").andReturn().getResponse().getStatus());
+				assertThatThrownBy(() -> saving.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
+				return saving;
+			});
+
+			assertThat(answer.get()).isEqualTo(200);
 			assertThat(stored(note.getId()).isPinned()).isTrue();
 			assertThat(stored(note.getId()).getContent()).isEqualTo("typed");
+		}
+		finally {
+			autosave.shutdownNow();
+		}
+	}
+
+	// Versions
+
+	@Test
+	void aTextThatIsBasedOnAnOldVersionIsRefused() throws Exception {
+		UUID id = create("{\"title\":\"List\",\"content\":\"Milk\"}");
+		change(id, 0, null, "Milk, Bread").andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+		ask(anna, PATCH, NOTES + "/" + id, "{\"pinned\":true}").andExpect(status().isOk());
+		String current = ask(anna, GET, NOTES + "/" + id, null).andReturn().getResponse().getContentAsString();
+
+		for (String body : List.of("{\"content\":\"Milk, Eggs\",\"version\":0}", "{\"title\":\"Mine\",\"version\":0}",
+				"{\"title\":\"Mine\",\"pinned\":false,\"version\":0}", "{\"title\":\"Mine\",\"version\":2}")) {
+			String answer = ask(anna, PATCH, NOTES + "/" + id, body)
+					.andExpect(status().isConflict())
+					.andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+					.andExpect(jsonPath("$.code").value("version_conflict"))
+					.andReturn().getResponse().getContentAsString();
+			assertThat(json(JsonPath.read(answer, "$.note"))).isEqualTo(json(JsonPath.read(current, "$")));
+		}
+
+		ask(anna, GET, NOTES + "/" + id, null).andExpect(content().json(current, JsonCompareMode.STRICT));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"{\"title\":\"New\"}", "{\"content\":\"\"}", "{\"content\":\"New\",\"pinned\":true}",
+			"{\"content\":\"New\",\"version\":null}"})
+	void aTextWithoutAVersionIsRefused(String body) throws Exception {
+		Note note = newNote(anna, null, "Old", NOW);
+
+		ask(anna, PATCH, NOTES + "/" + note.getId(), body)
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"));
+
+		assertThat(stored(note.getId())).usingRecursiveComparison().ignoringFields("owner", "folder").isEqualTo(note);
+	}
+
+	/** They change no text, so the next save must not look like a conflict. */
+	@Test
+	void aStarOrAMoveKeepsTheVersion() throws Exception {
+		Folder work = newFolder(anna, "Work");
+		Note note = newNote(anna, null, "Old", NOW);
+		String address = NOTES + "/" + note.getId();
+
+		ask(anna, PATCH, address, "{\"pinned\":true}")
+				.andExpect(status().isOk()).andExpect(jsonPath("$.version").value(0));
+		ask(anna, PUT, address + "/folder", "{\"folderId\":\"" + work.getId() + "\"}")
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.version").value(0))
+				.andExpect(jsonPath("$.pinned").value(true))
+				.andExpect(jsonPath("$.title").value("Old"))
+				.andExpect(jsonPath("$.preview").value("Text of Old"));
+
+		Note stored = stored(note.getId());
+		assertThat(stored.getVersion()).isZero();
+		assertThat(stored.getContent()).isEqualTo("Text of Old");
+		assertThat(stored.getUpdatedAt()).isEqualTo(NOW);
+	}
+
+	@Test
+	void theVersionOfEveryAnswerWorksForTheNextSave() throws Exception {
+		String answer = ask(anna, POST, NOTES, "{}").andReturn().getResponse().getContentAsString();
+		UUID id = UUID.fromString(JsonPath.read(answer, "$.id"));
+		String address = NOTES + "/" + id;
+
+		answer = change(id, version(answer), "1", null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		answer = change(id, version(answer), "2", "2").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		answer = ask(anna, PATCH, address, "{\"title\":\"3\",\"pinned\":true,\"version\":" + version(answer) + "}")
+				.andExpect(status().isOk()).andExpect(jsonPath("$.pinned").value(true))
+				.andReturn().getResponse().getContentAsString();
+		answer = change(id, version(answer), "4", null).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		assertThat(JsonPath.<Integer>read(list(""), "$.items[0].version")).isEqualTo(version(answer));
+		answer = ask(anna, GET, address, null).andReturn().getResponse().getContentAsString();
+		change(id, version(answer), "5", null).andExpect(status().isOk());
+
+		assertThat(stored(id).getTitle()).isEqualTo("5");
+		assertThat(stored(id).getContent()).isEqualTo("2");
+	}
+
+	private static int version(String answer) {
+		return JsonPath.read(answer, "$.version");
+	}
+
+	@Test
+	void ofTwoTextsAtTheSameMomentOnlyOneIsSaved() throws Exception {
+		for (int round = 0; round < 30; round++) {
+			Note note = newNote(anna, null, "Race", NOW);
+
+			List<Integer> answers = together(() -> change(note.getId(), 0, null, "first"),
+					() -> change(note.getId(), 0, null, "second"));
+
+			assertThat(answers).containsExactlyInAnyOrder(200, 409);
+			assertThat(stored(note.getId()).getContent()).isEqualTo(answers.get(0) == 200 ? "first" : "second");
+			assertThat(stored(note.getId()).getVersion()).isEqualTo(1);
 		}
 	}
 
@@ -221,6 +365,19 @@ class NotesTest extends ApiTest {
 		ask(anna, PUT, address, "{\"folderId\":null}")
 				.andExpect(status().isOk()).andExpect(jsonPath("$.folderId").isEmpty());
 		assertThat(stored(note.getId()).getFolderId()).isNull();
+	}
+
+	/** Null is "in no folder". A field that is missing is a mistake. */
+	@ParameterizedTest
+	@ValueSource(strings = {"{}", "{\"folder\":null}", "{\"parentId\":null}"})
+	void aMoveSaysWhereTo(String body) throws Exception {
+		Folder work = newFolder(anna, "Work");
+		Note note = newNote(anna, work.getId(), "Stays", NOW);
+
+		ask(anna, PUT, NOTES + "/" + note.getId() + "/folder", body)
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"));
+
+		assertThat(stored(note.getId()).getFolderId()).isEqualTo(work.getId());
 	}
 
 	@Test
@@ -259,7 +416,7 @@ class NotesTest extends ApiTest {
 		assertThat(titles(answer)).containsExactly("Newest", "Middle", "Old");
 		assertThat(JsonPath.<Boolean>read(answer, "$.hasMore")).isFalse();
 		assertThat(JsonPath.<java.util.Map<String, Object>>read(answer, "$.items[0]")).containsOnlyKeys(
-				"id", "title", "preview", "folderId", "pinned", "createdAt", "updatedAt");
+				"id", "title", "preview", "folderId", "pinned", "version", "createdAt", "updatedAt");
 	}
 
 	@Test
@@ -400,7 +557,7 @@ class NotesTest extends ApiTest {
 				.andReturn().getResponse().getContentAsString();
 		UUID id = UUID.fromString(JsonPath.read(created, "$.id"));
 
-		ask(anna, PATCH, NOTES + "/" + id, "{\"title\":\"Te\\u0000a\",\"content\":\"Drink\\u0000 it\"}")
+		ask(anna, PATCH, NOTES + "/" + id, "{\"title\":\"Te\\u0000a\",\"content\":\"Drink\\u0000 it\",\"version\":0}")
 				.andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Tea"));
 
 		assertThat(stored(id).getTitle()).isEqualTo("Tea");
@@ -489,9 +646,10 @@ class NotesTest extends ApiTest {
 	@Test
 	void theTextOfNotesIsNeverLogged(CapturedOutput output) throws Exception {
 		UUID id = create("{\"title\":\"secret title\",\"content\":\"secret text\"}");
-		ask(anna, PATCH, NOTES + "/" + id, "{\"content\":\"secret change\"}");
+		ask(anna, PATCH, NOTES + "/" + id, "{\"content\":\"secret change\",\"version\":0}").andExpect(status().isOk());
+		change(id, 0, null, "secret conflict").andExpect(status().isConflict());
 		ask(anna, PATCH, NOTES + "/" + id, "{\"content\":\"secret broken");
-		ask(anna, PATCH, NOTES + "/" + id, json(new Text("secret".repeat(100), null)));
+		change(id, 1, "secret".repeat(100), null).andExpect(status().is(422));
 		list("");
 		list("?q=secret");
 		ask(anna, GET, NOTES + "?q=" + "secret".repeat(50), null).andExpect(status().isBadRequest());

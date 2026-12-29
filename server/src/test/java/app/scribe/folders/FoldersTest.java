@@ -219,6 +219,19 @@ class FoldersTest extends ApiTest {
 		assertThat(storedFolder(travel.getId()).getParentId()).isNull();
 	}
 
+	/** Null is the top level. A field that is missing is a mistake. */
+	@ParameterizedTest
+	@ValueSource(strings = {"{}", "{\"parent\":null}", "{\"folderId\":null}"})
+	void aMoveSaysWhereTo(String body) throws Exception {
+		Folder work = newFolder(anna, "Work");
+		Folder travel = newFolder(anna, work.getId(), "Travel");
+
+		ask(anna, PUT, FOLDERS + "/" + travel.getId() + "/parent", body)
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("bad_request"));
+
+		assertThat(storedFolder(travel.getId()).getParentId()).isEqualTo(work.getId());
+	}
+
 	@Test
 	void aFolderCannotMoveIntoItselfOrAnythingInsideIt() throws Exception {
 		Folder top = newFolder(anna, "Top");
@@ -359,7 +372,7 @@ class FoldersTest extends ApiTest {
 					service.delete(anna.getId(), top.getId());
 				}
 				Future<Integer> saving = autosave.submit(() -> ask(anna, PATCH, "/api/v1/notes/" + note.getId(),
-						"{\"content\":\"typed\"}").andReturn().getResponse().getStatus());
+						"{\"content\":\"typed\",\"version\":0}").andReturn().getResponse().getStatus());
 				assertThatThrownBy(() -> saving.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
 				return saving;
 			});

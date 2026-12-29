@@ -53,6 +53,17 @@ class ApiDescription implements OpenApiCustomizer {
 				.addProperty("code", type("string"))
 				.addProperty("status", type("integer"))
 				.addProperty("title", type("string")));
+		schemas.put("VersionConflict", type("object")
+				.addProperty("code", type("string"))
+				.addProperty("status", type("integer"))
+				.addProperty("title", type("string"))
+				.addProperty("note", new Schema<>().$ref("#/components/schemas/FullNote")));
+		api.getPaths().get("/api/v1/notes/{id}").getPatch()
+				.description("A title or text needs the version that it is based on.")
+				.getResponses().addApiResponse("409", new ApiResponse()
+						.description("The title or text was changed since that version. \"note\" is the note as it is now.")
+						.content(content("application/problem+json",
+								new Schema<>().$ref("#/components/schemas/VersionConflict"))));
 		schemas.values().forEach(schema -> CAN_BE_NULL.forEach(field -> {
 			if (schema.getProperties().get(field) instanceof Schema<?> property) {
 				property.setTypes(new LinkedHashSet<>(List.of("string", "null")));

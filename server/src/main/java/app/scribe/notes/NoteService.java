@@ -8,8 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-import java.util.function.Consumer;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Slice;
@@ -94,26 +94,57 @@ class NoteService {
 		});
 	}
 
-	/** Leaves everything as it is that is null. */
-	NoteSummary change(String userId, UUID id, String newTitle, String newContent, Boolean pinned) {
+	/**
+	 * Leaves everything as it is that is null. "version" is the one that the title or text
+	 * is based on. If somebody has changed them since, nothing is saved.
+	 */
+	NoteSummary change(String userId, UUID id, String newTitle, String newContent, Boolean pinned, Long version) {
 		String title = Texts.storable(newTitle);
 		String content = Texts.storable(newContent);
 		checkLimits(title, content);
-		return change(userId, id, note -> {
-			note.changeText(title == null ? note.getTitle() : title,
-					content == null ? note.getContent() : content, now());
-			if (pinned != null) {
-				note.setPinned(pinned);
+		if (version == null && (title != null || content != null)) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "bad_request");
+		}
+		try {
+			return changeOnce(userId, id, title, content, pinned, version);
+		}
+		catch (ConcurrencyFailureException error) {
+			// Another request changed or deleted this note after it was loaded here. The
+			// second time, the version is an old one, or there is no such note any more.
+			return changeOnce(userId, id, title, content, pinned, version);
+		}
+	}
+
+	private NoteSummary changeOnce(String userId, UUID id, String title, String content, Boolean pinned,
+			Long version) {
+		return transaction.execute(status -> {
+			if (title != null || content != null) {
+				Note note = notes.findByIdAndOwnerId(id, userId).orElseThrow(NoteService::notFound);
+				if (!note.getVersion().equals(version)) {
+					throw new ApiException(HttpStatus.CONFLICT, "version_conflict", Map.of("note", FullNote.of(note)));
+				}
+				// Hibernate saves the changes of a loaded note before the next query.
+				note.changeText(title == null ? note.getTitle() : title,
+						content == null ? note.getContent() : content, now());
 			}
+			if (pinned != null) {
+				notes.star(id, userId, pinned);
+			}
+			return summary(userId, id);
 		});
 	}
 
 	/** Takes the note out of its folder if "folderId" is null. */
 	NoteSummary move(String userId, UUID id, UUID folderId) {
-		return change(userId, id, note -> {
+		return transaction.execute(status -> {
 			lockAndCheckFolder(userId, folderId);
-			note.setFolderId(folderId);
+			notes.move(id, userId, folderId);
+			return summary(userId, id);
 		});
+	}
+
+	private NoteSummary summary(String userId, UUID id) {
+		return notes.summary(id, userId).orElseThrow(NoteService::notFound);
 	}
 
 	@Transactional
@@ -121,26 +152,6 @@ class NoteService {
 		if (notes.delete(id, userId) == 0) {
 			throw notFound();
 		}
-	}
-
-	private NoteSummary change(String userId, UUID id, Consumer<Note> change) {
-		try {
-			return changeOnce(userId, id, change);
-		}
-		catch (ConcurrencyFailureException error) {
-			// Another request changed this note at the same moment. Load it again, so
-			// that both changes are kept.
-			return changeOnce(userId, id, change);
-		}
-	}
-
-	private NoteSummary changeOnce(String userId, UUID id, Consumer<Note> change) {
-		return transaction.execute(status -> {
-			Note note = notes.findByIdAndOwnerId(id, userId).orElseThrow(NoteService::notFound);
-			change.accept(note);
-			// Hibernate saves the changes of a loaded note when the transaction ends.
-			return NoteSummary.of(note);
-		});
 	}
 
 	private static void checkLimits(String title, String content) {

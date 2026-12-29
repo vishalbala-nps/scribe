@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /** A note in a list: only the start of its text. */
-public record NoteSummary(UUID id, String title, String preview, UUID folderId, boolean pinned,
+public record NoteSummary(UUID id, String title, String preview, UUID folderId, boolean pinned, long version,
 		Instant createdAt, Instant updatedAt) {
 
 	private static final int PREVIEW_LENGTH = 200;
@@ -13,10 +13,6 @@ public record NoteSummary(UUID id, String title, String preview, UUID folderId, 
 	public NoteSummary {
 		title = title == null ? "" : title;
 		preview = preview == null ? "" : startOf(preview);
-	}
-
-	static NoteSummary of(Note note) {
-		return new NoteSummary(note.getId(), note.getTitle(), note.getContent(), note.getFolderId(), note.isPinned(), note.getCreatedAt(), note.getUpdatedAt());
 	}
 
 	/**

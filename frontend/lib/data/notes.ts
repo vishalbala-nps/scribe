@@ -1,5 +1,5 @@
 /** Notes in the API. No other file asks the API for notes. */
-import { api, isMissing, problemOf, required, send } from "@/lib/api"
+import { api, ApiError, isMissing, problemOf, required, send } from "@/lib/api"
 import type { components } from "@/lib/api/schema"
 import type { NotePatch, SaveResult } from "@/lib/autosave/autosave"
 
@@ -30,6 +30,7 @@ export const summaryOf = (note: Note): NoteSummary => ({
   preview: previewOf(note.content),
   folderId: note.folderId,
   pinned: note.pinned,
+  version: note.version,
   createdAt: note.createdAt,
   updatedAt: note.updatedAt,
 })
@@ -124,23 +125,28 @@ export async function deleteNote(id: string): Promise<void> {
   }
 }
 
-/** Saves what was changed of a note. Never fails: the answer says what happened. */
+/**
+ * Saves what was changed of a note. "version" is the one that the text is based on.
+ * Never fails: the answer says what happened.
+ */
 export async function saveNote(
   id: string,
-  patch: NotePatch
+  patch: NotePatch,
+  version: number
 ): Promise<SaveResult> {
+  const body = { ...patch, version }
   const save = async (keepalive: boolean) =>
     required(
       await send(
         api.PATCH("/api/v1/notes/{id}", {
           params: { path: { id } },
-          body: patch,
+          body,
           keepalive,
         })
       )
     )
   // "keepalive" lets a small save finish even if the tab is closed meanwhile.
-  const small = new Blob([JSON.stringify(patch)]).size <= KEEPALIVE_LIMIT
+  const small = new Blob([JSON.stringify(body)]).size <= KEEPALIVE_LIMIT
   try {
     const note = await save(small).catch((error) => {
       // Several small saves together can also be more than browsers allow.
@@ -148,8 +154,13 @@ export async function saveNote(
         return save(false)
       throw error
     })
-    return { savedAt: note.updatedAt, folderId: note.folderId }
+    return {
+      savedAt: note.updatedAt,
+      folderId: note.folderId,
+      version: note.version,
+    }
   } catch (error) {
+    if (error instanceof ApiError && error.note) return { theirs: error.note }
     switch (problemOf(error)) {
       case "not-found":
         return "missing"
