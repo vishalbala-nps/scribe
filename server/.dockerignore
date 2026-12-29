@@ -1,0 +1,8 @@
+# Nothing gets into the image unless it is listed here. That keeps out keys/, which
+# holds the passwords.
+*
+!.mvn
+!mvnw
+!pom.xml
+!src/main
+!db/remote-ca.crt
