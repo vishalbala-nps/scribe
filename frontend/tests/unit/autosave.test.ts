@@ -8,7 +8,12 @@ import {
 import { DraftStore } from "@/lib/autosave/drafts"
 import type { Note } from "@/lib/data/notes"
 
-const SAVED = { savedAt: "2026-01-02T00:00:00Z", folderId: null, version: 4 }
+const SAVED = {
+  savedAt: "2026-01-02T00:00:00Z",
+  folderId: null,
+  pinned: false,
+  version: 4,
+}
 /** The answer to an old version: the note as it is now. */
 const changed = (values: Partial<Note>) => ({
   theirs: {
@@ -279,7 +284,12 @@ describe("versions", () => {
     expect(saved).toHaveBeenCalledExactlyOnceWith(
       "n1",
       { title: "a" },
-      { savedAt: "2026-01-03T00:00:00Z", folderId: "f8", version: 9 }
+      {
+        savedAt: "2026-01-03T00:00:00Z",
+        folderId: "f8",
+        pinned: false,
+        version: 9,
+      }
     )
   })
 

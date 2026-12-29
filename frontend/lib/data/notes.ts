@@ -157,6 +157,7 @@ export async function saveNote(
     return {
       savedAt: note.updatedAt,
       folderId: note.folderId,
+      pinned: note.pinned,
       version: note.version,
     }
   } catch (error) {

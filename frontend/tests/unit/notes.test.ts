@@ -22,6 +22,7 @@ const saved = () =>
     id: ID,
     updatedAt: "2026-01-01T00:00:00Z",
     folderId: "f1",
+    pinned: true,
     version: 6,
   })
 
@@ -41,6 +42,7 @@ it("a save sends only what was changed, and gives what the API says about it", a
   expect(await saveNote(ID, { title: "New" }, 5)).toEqual({
     savedAt: "2026-01-01T00:00:00Z",
     folderId: "f1",
+    pinned: true,
     version: 6,
   })
   expect(requests[0].method).toBe("PATCH")

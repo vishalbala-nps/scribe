@@ -199,7 +199,7 @@ export function useNotes(
 
   useEffect(
     () =>
-      autosave.onSaved((id, patch, { savedAt, folderId, version }) => {
+      autosave.onSaved((id, patch, { savedAt, folderId, pinned, version }) => {
         const note = cached(id)
         if (!note) return
         const saved = {
@@ -207,13 +207,15 @@ export function useNotes(
           ...patch,
           updatedAt: savedAt,
           folderId,
+          pinned,
           version,
         }
         client.setQueryData(noteKey(id), saved)
-        // Another device can have moved it.
-        const reload = folderId !== note.folderId
+        // Another device can have moved or starred it.
+        const moved = folderId !== note.folderId
+        const reload = moved || pinned !== note.pinned
         putInList(summaryOf(saved), { reload })
-        if (reload) void reloadFolders(client)
+        if (moved) void reloadFolders(client)
       }),
     [autosave, cached, client, putInList]
   )
@@ -462,12 +464,19 @@ export function useOpenNote(
   })
   const { data, refetch } = query
 
-  // The list can show that the note was changed on another device.
+  // The list can show that the note was changed, starred or moved on another device.
   const inList = notes.items.find((n) => n.id === id)
-  const isOld = !!data && !!inList && isNewer(inList, data)
+  const isOld =
+    !!data &&
+    !!inList &&
+    (isNewer(inList, data) ||
+      inList.pinned !== data.pinned ||
+      inList.folderId !== data.folderId)
+  // Once for each state of the list, because the list can also be the older one.
+  const news = isOld && `${inList.version} ${inList.pinned} ${inList.folderId}`
   useEffect(() => {
-    if (isOld && id && !autosave.textOf(id)) void refetch()
-  }, [isOld, id, autosave, refetch])
+    if (news && id && !autosave.textOf(id)) void refetch()
+  }, [news, id, autosave, refetch])
 
   const isGone = data === null && !!inList
   const { forget } = notes

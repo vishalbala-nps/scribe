@@ -14,6 +14,7 @@ export type SaveProblem = "failed" | "missing" | "signed-out" | "too-long"
 export interface Saved {
   savedAt: string
   folderId: string | null
+  pinned: boolean
   /** The version that the text has now. The next save is based on it. */
   version: number
 }
@@ -250,6 +251,7 @@ export class Autosave {
         result = {
           savedAt: theirs.updatedAt,
           folderId: theirs.folderId,
+          pinned: theirs.pinned,
           version: theirs.version,
         }
       } else if ([...entry.sent, entry.text].some((t) => isSame(theirs, t))) {
