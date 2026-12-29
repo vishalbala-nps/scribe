@@ -1,5 +1,6 @@
 # Builds the API and the image that runs it. Contains no secrets: every setting
 # comes from an environment variable when the container starts.
+# Vercel builds it for every push to the branch api-production.
 
 # Stage 1: turn the code into one jar. Nothing of this stage is in the final image,
 # apart from the jar.
